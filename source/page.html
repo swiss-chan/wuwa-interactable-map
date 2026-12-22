@@ -33,7 +33,12 @@ button.main{background:var(--gold);border-color:var(--gold);color:#1a1408;font-w
 #top{left:126px;top:12px;right:12px;display:flex;gap:10px;background:none;border:0;pointer-events:none}
 #top>*{pointer-events:auto}
 #search{width:min(360px,50vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
-#where{padding:9px 10px;max-width:240px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font-weight:600}
+#where{padding:9px 12px;max-width:260px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#where::after{content:"";display:inline-block;margin-left:9px;border:5px solid transparent;border-top-color:var(--dim);border-bottom:0;vertical-align:middle}
+#places{left:126px;top:58px;width:300px;max-width:calc(100vw - 138px);max-height:calc(100vh - 80px);padding:8px;z-index:7;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px #0008}
+#placeq{width:100%;background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+#placel{overflow:auto;min-height:0}#placel button{display:block;width:100%;text-align:left;background:none;border-color:transparent}
+#placel button.at{background:var(--raise);border-color:var(--line)}#placel button[aria-selected=true]{color:var(--gold);font-weight:600}#placel p{margin:8px 12px;color:var(--dim)}
 #found{left:auto;top:58px;max-height:320px;overflow:auto;width:360px;padding:6px;z-index:5}
 #found button{display:block;width:100%;text-align:left;background:none;border-color:transparent}
 #bar{left:126px;bottom:12px;right:70px;max-width:max-content;padding:10px}
@@ -56,7 +61,8 @@ dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog
 <body>
 <canvas id="map" aria-label="Map" tabindex="0"></canvas>
 <nav class="box" id="rail" aria-label="Marker groups"></nav>
-<div class="box" id="top"><select id="where" aria-label="Region"></select><input id="search" type="search" placeholder="Find a marker type&hellip;" aria-label="Find a marker type" autocomplete="off"></div>
+<div class="box" id="top"><button id="where" aria-haspopup="listbox" aria-expanded="false" title="Choose a map"></button><input id="search" type="search" placeholder="Find a marker type&hellip;" aria-label="Find a marker type" autocomplete="off"></div>
+<div class="box" id="places" hidden><input id="placeq" type="search" placeholder="Find a map&hellip;" aria-label="Find a map" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="placel"><div id="placel" role="listbox" aria-label="Maps"></div></div>
 <div class="box" id="found" hidden></div>
 <section class="box" id="panel"><header><h2 id="ptitle"></h2><button id="pall">All</button><button id="pnone">None</button><button id="pclose" aria-label="Close panel">&times;</button></header><div id="list"></div></section>
 <div class="box" id="bar">
@@ -278,7 +284,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 13;
+const APP = 14;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -465,7 +471,7 @@ async function go(id, at) {
   if (!on) on = new Set(types.filter(starter).map(t => t.name));
   else for (const t of types) if (!known.has(t.name) && starter(t)) on.add(t.name);
   types.forEach(t => known.add(t.name)); save('wuwa-known', [...known]); save('wuwa-on', [...on]);
-  $('where').value = id; save('wuwa-region', id); me = near = null; panned = false;
+  $('where').textContent = d.name; save('wuwa-region', id); me = near = null; panned = false;
   if (at) arrive(at); else home();
   refresh();
 }
@@ -671,7 +677,29 @@ $('search').oninput = () => {
   r.forEach(t => f.append(el('button', t.name + ' (' + t.list.length + ')', () => { on.add(t.name); group = t.group; $('search').value = ''; f.hidden = true; saveOn(); })));
 };
 function setOpt(k, v) { opt[k] = v; save('wuwa-opt', opt); document.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); if (k === 'follow' && v && me) { view.x = me.x; view.y = me.y; view.s = Math.max(view.s, 1.5); } dirty = miniDirty = true; }
-$('where').onchange = () => { if (stream) mode = 'find'; go($('where').value).then(() => { if (stream) look(); }).catch(e => say(e.message, 'bad')); };
+/* The list of maps, A to Z. REG keeps its own order, because the tracker searches in it. */
+let placeAt = 0;
+const plain = t => t.toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function places(first) {
+  const words = plain($('placeq').value).split(' '), l = REG.filter(r => words.every(w => plain(r.name).includes(w))).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  if (first) placeAt = $('placeq').value.trim() ? 0 : Math.max(0, l.findIndex(r => MAP && r.id === MAP.id));
+  placeAt = Math.max(0, Math.min(placeAt, l.length - 1));
+  $('placel').replaceChildren(...l.map((r, i) => { const b = el('button', r.name, () => choose(r.id), i === placeAt ? 'at' : ''); b.id = 'place-' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!MAP && r.id === MAP.id); return b; }));
+  if (l.length) { $('placeq').setAttribute('aria-activedescendant', 'place-' + placeAt); $('place-' + placeAt).scrollIntoView({block: 'nearest'}); }
+  else { $('placeq').removeAttribute('aria-activedescendant'); $('placel').append(el('p', 'No map with that name.')); }
+}
+function showPlaces(yes) { $('places').hidden = !yes; $('where').setAttribute('aria-expanded', yes); if (yes) { $('found').hidden = true; $('placeq').value = ''; places(true); $('placeq').focus(); } }
+function choose(id) { showPlaces(false); $('where').focus(); if (stream) mode = 'find'; go(id).then(() => { if (stream) look(); }).catch(e => say(e.message, 'bad')); }
+$('where').onclick = () => showPlaces($('places').hidden);
+$('placeq').oninput = () => places(true);
+$('placeq').onkeydown = e => {
+  if (e.key === 'ArrowDown') placeAt++; else if (e.key === 'ArrowUp') placeAt--;
+  else if (e.key === 'Enter') { const b = $('placel').querySelector('.at'); if (b) b.click(); return e.preventDefault(); }
+  else if (e.key === 'Escape') { showPlaces(false); $('where').focus(); return e.preventDefault(); }
+  else return;
+  e.preventDefault(); places();
+};
+document.addEventListener('pointerdown', e => { if (!$('places').hidden && !e.target.closest('#places,#where')) showPlaces(false); }, true);
 document.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => setOpt(b.dataset.opt, !opt[b.dataset.opt]));
 
 function backup() {
@@ -900,9 +928,9 @@ async function regions() {
   const before = REG; await fetchNote('data/regions.js'); if (!Array.isArray(REG)) REG = before;
   const changed = REG.filter(d => { const o = before.find(b => b.id === d.id); return !o || o.stamp !== d.stamp; }), w = $('where'); if (!changed.length && MAP) return;
   for (const d of changed) { if (before.some(b => b.id === d.id)) { delete sets[d.id]; delete looks[d.id]; } ready.delete(d.id); }
-  w.replaceChildren(); REG.forEach(r => { const o = el('option', r.name); o.value = r.id; w.append(o); }); w.hidden = !REG.length;
+  w.hidden = !REG.length; if (!$('places').hidden) places();
   if (!MAP) { if (REG.length) { const want = load('wuwa-region', ''); await go(REG.some(r => r.id === want) ? want : REG[0].id); if (!stream) say('Ready. Start tracking to see yourself on the map.'); } }
-  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { if (d.flat) await learnNames(); sets[d.id] = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); nearest(); refresh(); } w.value = MAP.id; }
+  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { if (d.flat) await learnNames(); sets[d.id] = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); nearest(); refresh(); } w.textContent = MAP.name; }
   prepare();
 }
 let stampSeen = '';
