@@ -26,7 +26,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 10
+const app = 11
 
 //go:embed page.html
 var page string
@@ -90,6 +90,7 @@ func main() {
 			return
 		}
 	}
+	myIcons()
 	known()
 	official := []*region{}
 	for _, id := range officialDirs() {
@@ -113,6 +114,22 @@ func main() {
 	}
 	tell("", 100, false, strings.TrimSpace(failed), true)
 	note("Everything is up to date.%s", failed)
+}
+
+// Tells the page which pictures are in the my-icons folder. They replace the icons of the marker types they are named after.
+func myIcons() {
+	dir := filepath.Join(home, "my-icons")
+	os.MkdirAll(dir, 0o755)
+	l, _ := os.ReadDir(dir)
+	names := []string{}
+	for _, f := range l {
+		switch strings.ToLower(filepath.Ext(f.Name())) {
+		case ".png", ".jpg", ".jpeg", ".webp":
+			names = append(names, f.Name())
+		}
+	}
+	b, _ := json.Marshal(names)
+	put(filepath.Join(data, "my-icons.js"), []byte("WUWA_MINE("+string(b)+");"))
 }
 
 /* ---------- New versions ---------- */

@@ -278,7 +278,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 10;
+const APP = 11;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -363,10 +363,18 @@ function groupOf(e, main) {
 }
 /* Marker pictures, made small once so the map stays quick. */
 const pics = new Map(), misses = new Map();
-function picOf(e, d) { const n = String(e.UnlockMarkPic || ''); return /^[\w.-]+\.png$/.test(n) ? 'data/icons/' + n : e.Icon && /^[\w./-]+$/.test(e.Icon) ? 'data/icons/' + e.Icon.replace(/\//g, '_') : ''; }
+/* Your own icons: a picture in the my-icons folder, named after a marker type or after the game's picture, is used instead. */
+const mine = new Map(), plainName = n => String(n).toLowerCase().replace(/[^a-z0-9]+/g, '');
+window.WUWA_MINE = l => { mine.clear(); for (const f of l) mine.set(plainName(f.replace(/\.\w+$/, '')), 'my-icons/' + encodeURIComponent(f)); };
+function ownPic(name, pic) { for (const n of [name, name.replace(/\s*\([^)]*\)\s*$/, ''), name.split(':')[0], pic.replace(/\.\w+$/, '')]) { const f = n && mine.get(plainName(n)); if (f) return f; } return ''; }
+function picOf(e, d) { const n = String(e.UnlockMarkPic || ''), own = ownPic(String(e.MarkTitle), n); if (own) return own; return /^[\w.-]+\.png$/.test(n) ? 'data/icons/' + n : e.Icon && /^[\w./-]+$/.test(e.Icon) ? 'data/icons/' + e.Icon.replace(/\//g, '_') : ''; }
 function picture(src) {
   if (!src) return null; let p = pics.get(src); if (p) return p.c || null; pics.set(src, p = {});
-  const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), k = 96 / Math.max(i.naturalWidth, i.naturalHeight); c.width = c.height = 96; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.arc(48, 48, 54, 0, 7); x.clip(); x.drawImage(i, 48 - i.naturalWidth * k / 2, 48 - i.naturalHeight * k / 2, i.naturalWidth * k, i.naturalHeight * k); p.c = c; dirty = miniDirty = true; clearTimeout(picture.t); picture.t = setTimeout(refresh, 150); };
+  const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), k = 96 / Math.max(i.naturalWidth, i.naturalHeight); c.width = c.height = 96; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; const own = src.startsWith('my-icons/'), put = (x, k) => x.drawImage(i, 48 - i.naturalWidth * k / 2, 48 - i.naturalHeight * k / 2, i.naturalWidth * k, i.naturalHeight * k);
+    if (own) { /* These bring their own background, so they fill the whole disc or tile. */
+      const f = 96 / Math.min(i.naturalWidth, i.naturalHeight), q = p.q = document.createElement('canvas'), y = q.getContext('2d'); q.width = q.height = 96; y.imageSmoothingQuality = 'high'; y.roundRect(0, 0, 96, 96, 15); y.clip(); put(y, f); x.arc(48, 48, 48, 0, 7); x.clip(); put(x, f);
+    } else { x.arc(48, 48, 54, 0, 7); x.clip(); put(x, k); }
+    p.c = c; dirty = miniDirty = true; clearTimeout(picture.t); picture.t = setTimeout(refresh, 150); };
   /* Not downloaded yet: look again in a while. */
   i.onerror = () => { const n = (misses.get(src) || 0) + 1; misses.set(src, n); if (n < 60) setTimeout(() => { pics.delete(src); dirty = miniDirty = true; }, n < 20 ? 6000 : 60000); };
   i.src = src; return null;
@@ -458,7 +466,7 @@ function badge(pic, square) {
 const LIFT = 92 / 64;
 function glyph(c, g, x, y, r, color, done, pic, square) {
   const p = picture(pic), b = badge(!!p, square), z = r * 96 / 64; c.globalAlpha = done ? .35 : 1; c.drawImage(b, x - z, y - z, z * 2, z * 2);
-  if (p) { const k = r * (square ? .86 : .8); c.drawImage(p, x - k, y - k, k * 2, k * 2); c.globalAlpha = 1; return; }
+  if (p) { const own = pics.get(pic).q, k = r * (own ? square ? 1 : .9 : square ? .86 : .8); c.drawImage(own && square ? own : p, x - k, y - k, k * 2, k * 2); c.globalAlpha = 1; return; }
   c.fillStyle = color; c.beginPath(); const k = r * .52, P = (...a) => { a.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](x + q[0] * k, y + q[1] * k)); c.closePath(); };
   if (g === 'travel') P([0, -1.25], [.7, 0], [0, 1.25], [-.7, 0]);
   else if (g === 'chests') { c.rect(x - k, y - k * .75, k * 2, k * .6); c.rect(x - k, y, k * 2, k * .8); }
@@ -879,7 +887,7 @@ async function listen() {
   setTimeout(listen, news.busy ? 2000 : 8000);
 }
 async function start() {
-  say('Getting the first map. This page fills in by itself.'); $('where').hidden = true; setOpt('follow', opt.follow); requestAnimationFrame(frame); await regions().catch(e => say(e.message, 'bad')); listen();
+  say('Getting the first map. This page fills in by itself.'); $('where').hidden = true; setOpt('follow', opt.follow); requestAnimationFrame(frame); await fetchNote('data/my-icons.js'); await regions().catch(e => say(e.message, 'bad')); listen();
 }
 addEventListener('load', start);
 </script>
