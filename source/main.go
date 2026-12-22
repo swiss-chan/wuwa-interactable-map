@@ -22,11 +22,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 12
+const app = 13
 
 //go:embed page.html
 var page string
@@ -46,6 +47,7 @@ var (
 	rows       []*region
 	failed     string
 	bs         = bytes.TrimSpace
+	opening    sync.WaitGroup // Busy while the map's window is opening.
 )
 
 func note(f string, a ...any) {
@@ -69,8 +71,10 @@ func main() {
 	mine := claim(updated)
 	if !mine { // Another copy is downloading already. Just show the map.
 		openMap()
+		opening.Wait()
 		return
 	}
+	defer opening.Wait()
 	logFile, _ = os.Create(filepath.Join(home, "log.txt"))
 	note("WuWa Map version %d", app)
 	defer func() {

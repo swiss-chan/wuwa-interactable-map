@@ -278,7 +278,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 12;
+const APP = 13;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -440,13 +440,15 @@ function build(d, b64) {
     let t = by.get(name);
     if (!t) by.set(name, t = {name, group: groupOf(e, main), color: colorOf(name), list: [], pic: picOf(e, d)});
     for (const [rx, ry] of pts) {
+      /* Some lists hold places in closed-off areas that are not on this map at all. */
+      const x = d.startX + (rx - d.xOff) / 1e4, y = d.startY + (ry - d.yOff) / 1e4; if (x < 0 || y < 0 || x > d.size || y > d.size) continue;
       const id = d.id + ':' + (e.Key || name) + ':' + Math.round(rx / 100) + ':' + Math.round(ry / 100);
       if (ids.has(id)) continue; ids.add(id);
-      t.list.push({id, type: t, x: d.startX + (rx - d.xOff) / 1e4, y: d.startY + (ry - d.yOff) / 1e4});
+      t.list.push({id, type: t, x, y});
     }
   };
   if (!o) return []; (o.main || []).forEach(e => add(e, true)); (o.more || []).forEach(e => add(e, false));
-  const ts = [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const ts = [...by.values()].filter(t => t.list.length).sort((a, b) => a.name.localeCompare(b.name));
   return ts;
 }
 async function learnNames() {
@@ -554,7 +556,9 @@ function label(c, s, x, y) { c.font = '600 12px "Segoe UI",sans-serif'; c.textAl
 const map = $('map'), mctx = map.getContext('2d'); let hits = [];
 function fit(c, win) { const d = win.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); } c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); return [w, h]; }
 function frame() { if (dirty && MAP) { dirty = false; const [w, h] = fit(map, window); hits = paint(mctx, w, h, view, false); if (popped) place(); } requestAnimationFrame(frame); }
-addEventListener('resize', () => dirty = true);
+/* A new window size keeps the whole region in view, as long as nobody has moved the map yet. */
+let homed = null;
+addEventListener('resize', () => { if (MAP && homed && !me && homed.x === view.x && homed.y === view.y && homed.s === view.s) home(); dirty = true; });
 
 /* ---------- Moving around ---------- */
 const minS = () => Math.min(innerWidth, innerHeight) / MAP.size * .8;
@@ -562,7 +566,8 @@ function zoomAt(f, px, py) {
   const s = Math.max(minS(), Math.min(8, view.s * f)), w = innerWidth / 2, h = innerHeight / 2;
   view.x += (px - w) / view.s - (px - w) / s; view.y += (py - h) / view.s - (py - h) / s; view.s = s; dirty = true;
 }
-function home() {
+function home() { fitAll(); homed = {...view}; }
+function fitAll() {
   const ms = markers.filter(m => m.type.group === 'travel' || m.type.group === 'chests'), a = MAP.flat ? MAP.blocks.map(b => b.split('-').map(n => (+n + .5) * 850)).map(([x, y]) => ({x, y})) : ms.length ? ms : markers;
   if (!a.length) { view = {x: MAP.size / 2, y: MAP.size / 2, s: minS()}; dirty = true; return; }
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const m of a) { x0 = Math.min(x0, m.x); x1 = Math.max(x1, m.x); y0 = Math.min(y0, m.y); y1 = Math.max(y1, m.y); }

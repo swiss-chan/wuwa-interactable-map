@@ -76,12 +76,47 @@ func openMap() {
 	for _, d := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
 		tries = append(tries, filepath.Join(os.Getenv(d), `BraveSoftware\Brave-Browser\Application\brave.exe`))
 	}
+	before := mapWindows()
 	for _, b := range tries {
-		if b != "" && exists(b) && exec.Command(b, "--app="+link).Start() == nil {
+		if b != "" && exists(b) && exec.Command(b, "--start-maximized", "--app="+link).Start() == nil {
+			opening.Add(1)
+			go fillScreen(before)
 			return
 		}
 	}
 	if r, _, _ := shell.NewProc("ShellExecuteW").Call(0, wide("open"), wide(file), 0, 0, 1); r <= 32 {
 		tellUser("WuWa Map could not open your browser. Open this file yourself: " + file)
 	}
+}
+
+// The windows of Brave that show the map, open or still opening.
+func mapWindows() map[uintptr]bool {
+	out := map[uintptr]bool{}
+	class := wide("Chrome_WidgetWin_1")
+	for w := uintptr(0); len(out) < 100; {
+		if w, _, _ = user.NewProc("FindWindowExW").Call(0, w, class, 0); w == 0 {
+			break
+		}
+		t := make([]uint16, 200)
+		user.NewProc("GetWindowTextW").Call(w, uintptr(unsafe.Pointer(&t[0])), uintptr(len(t)))
+		if v, _, _ := user.NewProc("IsWindowVisible").Call(w); v != 0 && strings.Contains(syscall.UTF16ToString(t), "WuWa map") {
+			out[w] = true
+		}
+	}
+	return out
+}
+
+// Makes the window that just opened as large as its screen. Brave ignores the wish for that when it is already running.
+func fillScreen(before map[uintptr]bool) {
+	defer opening.Done()
+	for i := 0; i < 80; i++ {
+		for w := range mapWindows() {
+			if !before[w] {
+				user.NewProc("ShowWindow").Call(w, 3)
+				return
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	note("The map's window was not found, so its size stays as it is.")
 }
