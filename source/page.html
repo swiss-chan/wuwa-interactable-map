@@ -21,7 +21,7 @@ button.main{background:var(--gold);border-color:var(--gold);color:#1a1408;font-w
 #rail button{background:none;border-color:transparent;padding:8px 4px;color:var(--dim)}
 #rail button[aria-pressed=true]{background:var(--raise);color:var(--gold)}
 #rail hr{border:0;border-top:1px solid var(--line);width:100%;margin:4px 0}
-#panel{left:126px;top:64px;width:296px;max-height:calc(100vh - 190px);display:flex;flex-direction:column}
+#panel{left:126px;top:64px;width:296px;max-height:calc(100vh - 226px);display:flex;flex-direction:column}
 #panel header{display:flex;align-items:center;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
 #panel h2{font-size:15px;margin:0;flex:1}#panel header button{padding:3px 9px}
 #list{overflow:auto;padding:8px}
@@ -55,6 +55,16 @@ dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog
 .prog b{font-weight:400;float:right;color:var(--dim)}.pad{padding:6px}.pad p{margin:0 0 10px;color:var(--dim)}
 .dots{display:flex;flex-wrap:wrap;gap:8px}.dots button{width:34px;height:34px;padding:0;border-radius:50%;border:2px solid var(--line)}.dots button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:2px}.show{width:80px;height:80px;align-self:center;background:var(--raise);border-radius:6px}.own{display:flex;align-items:center;gap:10px;margin-top:6px}.own input{width:54px;height:32px;padding:2px;background:var(--raise);border:1px solid var(--line);border-radius:4px;cursor:pointer}
 .stack{display:flex;flex-direction:column;gap:6px}
+#next{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}#next span{flex:1 1 180px;min-width:0;font-weight:600}
+#hud{right:12px;bottom:104px;width:46px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--panel);z-index:4}#hud svg{width:20px;height:20px}
+.bare #hud{opacity:.45}.bare #hud:hover,.bare #hud:focus-visible{opacity:1}#hud.alert{border-color:var(--bad);color:var(--bad);opacity:1}
+.bare #rail,.bare #panel,.bare #top,.bare #places,.bare #found,.bare #bar,.bare #zoom,.bare #news{display:none!important}
+.slide{display:flex;flex-direction:column;gap:4px}.slide b{font-weight:400;float:right;color:var(--dim)}.slide input,.tint{accent-color:var(--gold)}
+.set{display:flex;gap:4px}.set .t{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}.pinrow{display:flex;gap:9px;align-items:flex-start;text-align:left}.pinrow i{flex:none;width:12px;height:12px;margin-top:4px;border-radius:50%}.pinrow small{display:block;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+#pop input,#pop textarea{width:100%;background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:7px 9px;font:inherit;color:inherit;resize:vertical}#pop .note{color:var(--text);white-space:pre-line;overflow-wrap:anywhere;max-height:180px;overflow:auto}#pop .dots button{width:24px;height:24px}
+#ask{left:50%;top:64px;transform:translateX(-50%);padding:14px;width:min(420px,92vw);z-index:8;border-color:var(--gold)}#ask p{margin:0 0 10px}#ask .row{display:flex;gap:6px}
+#all{width:min(720px,94vw)}#alllist{display:flex;flex-direction:column;gap:4px;max-height:62vh;overflow:auto;margin-bottom:12px}#alllist button{display:grid;grid-template-columns:minmax(0,1fr) 110px 130px 48px;gap:4px 10px;text-align:left;font-variant-numeric:tabular-nums}#alllist em{font-style:normal;color:var(--dim)}#alllist em:last-of-type{text-align:right;color:var(--text)}#alllist div{grid-column:1/-1;height:5px;background:var(--bg);border-radius:3px;overflow:hidden}#alllist i{display:block;height:100%;background:var(--gold)}
+@media(max-width:640px){#alllist button{grid-template-columns:minmax(0,1fr) 48px}#alllist em:not(:last-of-type){display:none}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -67,18 +77,23 @@ dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog
 <section class="box" id="panel"><header><h2 id="ptitle"></h2><button id="pall">All</button><button id="pnone">None</button><button id="pclose" aria-label="Close panel">&times;</button></header><div id="list"></div></section>
 <div class="box" id="bar">
   <p id="status" role="status">Loading&hellip;</p>
+  <div id="next" hidden><span id="nexttext"></span><button id="nextgot">Collected</button><button id="nextskip" title="Leave this one out and guide to another">Skip</button><button id="undo" title="Take back your last Collected or Skip">Undo</button></div>
   <div class="row">
     <button class="main" id="track">Start tracking</button>
     <button id="mini">Miniplayer</button>
     <button data-opt="follow">Follow me</button>
     <button data-opt="guide">Guide to nearest</button>
+    <button data-opt="route" title="Links the next 10 markers in a short order, in straight lines">Route</button>
     <button data-opt="hide">Hide collected</button>
     <button data-opt="auto" title="Marks a chest or collectible after you stand on it for 3 seconds">Auto-collect</button>
   </div>
 </div>
 <div class="box" id="news" hidden><span id="newstext"></span><progress id="newsbar" max="100" value="0"></progress></div>
 <div class="box" id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
+<button class="box" id="hud" aria-pressed="false" aria-label="Hide controls" title="Hide controls (H)"></button>
 <div class="box" id="pop" hidden></div>
+<div class="box" id="ask" role="alertdialog" aria-label="Restore progress" hidden><p id="asktext"></p><div class="row"><button class="main" id="askyes">Restore</button><button id="askno">No, start fresh</button></div></div>
+<dialog id="all"><h2>All maps</h2><p id="alltext"></p><div id="alllist"></div><button class="main" id="allclose">Close</button></dialog>
 <dialog id="boxdlg">
   <h2>Where is your minimap?</h2>
   <p>Drag from one side of the minimap to the other so the circle sits on its edge, with the gold arrow in the middle. You only do this once.</p>
@@ -284,20 +299,27 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 14;
+const APP = 17;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
-function say(t, c) { $('status').textContent = t; $('status').className = c || ''; }
+function say(t, c) { $('status').textContent = t; $('status').className = c || ''; $('hud').classList.toggle('alert', c === 'bad'); }
 
 const GROUPS = [['travel', 'Travel'], ['chests', 'Chests'], ['collect', 'Collectibles'], ['materials', 'Materials'], ['enemies', 'Enemies'], ['bosses', 'Challenges'], ['quests', 'Quests & other']];
 const TICK = {chests: 1, collect: 1};
 let MAP = null, REG = [], types = [], markers = [];
 let got = new Set(load('wuwa-got', [])), pins = load('wuwa-pins', []), on = load('wuwa-on', null);
-let looksLike = Object.assign({arrow: '#6fd3a0'}, load('wuwa-look', {}));
-let opt = Object.assign({follow: true, guide: true, hide: false, auto: false}, load('wuwa-opt', {}));
+let looksLike = Object.assign({arrow: '#6fd3a0', size: 1, mini: 1}, load('wuwa-look', {}));
+let opt = Object.assign({follow: true, guide: true, route: false, hide: false, auto: false}, load('wuwa-opt', {}));
 let group = 'chests', view = {x: 0, y: 0, s: 1}, dirty = true, popped = null;
 let me = null, heading = 0, seenAt = 0, near = null;
+/* here: the closest marker that is left. near: where the guide leads, which can be further on when some are skipped or a route is on. */
+let here = null, route = [], routeMin = 0, past = [], calm = null, skips = new Set(load('wuwa-skip', []));
+/* Saved filters. "full" names groups that are shown completely, so they also fit maps with other marker types. */
+const READY = [{name: 'Chests', full: ['chests'], on: []}, {name: 'Chests and collectibles', full: ['chests', 'collect'], on: []}, {name: 'Travel', full: ['travel'], on: []}, {name: 'Materials', full: ['materials'], on: []}];
+let filters = load('wuwa-sets', []), using = load('wuwa-set', null);
+const TABS = [...GROUPS, null, ['filters', 'Filters'], ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']];
+const COLORS = [['Green', '#6fd3a0'], ['Red', '#ff4d4d'], ['Orange', '#ff9a3c'], ['Yellow', '#ffe14d'], ['Cyan', '#4de1ff'], ['Blue', '#5a8dff'], ['Purple', '#b884ff'], ['Pink', '#ff7ac8'], ['White', '#ffffff']], PIN = '#ff9f7a';
 
 /* ---------- Marker data. Read as text, never run as code. ---------- */
 function readData(src) {
@@ -469,9 +491,10 @@ async function go(id, at) {
   if (popped) close();
   MAP = d; types = sets[id]; markers = types.flatMap(t => t.list); tiles.clear();
   if (!on) on = new Set(types.filter(starter).map(t => t.name));
+  else if (using) types.forEach(t => using.full.includes(t.group) && on.add(t.name));
   else for (const t of types) if (!known.has(t.name) && starter(t)) on.add(t.name);
   types.forEach(t => known.add(t.name)); save('wuwa-known', [...known]); save('wuwa-on', [...on]);
-  $('where').textContent = d.name; save('wuwa-region', id); me = near = null; panned = false;
+  $('where').textContent = d.name; save('wuwa-region', id); me = near = here = calm = null; route = []; panned = false;
   if (at) arrive(at); else home();
   refresh();
 }
@@ -538,18 +561,27 @@ function paint(c, w, h, v, small) {
       const t = tile(z, tx, ty); if (t) { const a = Math.floor(X(tx * sp)), b = Math.floor(Y(ty * sp)); c.drawImage(t, a, b, Math.ceil(X((tx + 1) * sp)) - a, Math.ceil(Y((ty + 1) * sp)) - b); }
     }
   }
-  const r = small ? 13 : Math.max(8, Math.min(16, 9 + v.s * 6)), hits = [], pad = r * 3 / v.s;
+  const r = (small ? 13 * looksLike.mini : Math.max(8, Math.min(16, 9 + v.s * 6)) * looksLike.size), hits = [], pad = r * 3 / v.s;
   for (const t of shown()) for (const m of t.list) {
     if (m.x < u0 - pad || m.x > u1 + pad || m.y < w0 - pad || m.y > w1 + pad) continue;
     const done = got.has(m.id); if (done && opt.hide) continue;
     hits.push({m, done});
   }
-  if (me && opt.guide && near) { c.strokeStyle = '#ff2d2d'; c.lineWidth = 3; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(X(me.x), Y(me.y)); c.lineTo(X(near.x), Y(near.y)); c.stroke(); c.setLineDash([]); }
+  if (me && opt.guide && near) {
+    const line = (a, b) => { c.beginPath(); c.moveTo(X(a.x), Y(a.y)); c.lineTo(X(b.x), Y(b.y)); c.stroke(); };
+    c.strokeStyle = '#ff2d2d'; c.lineWidth = 2.5; c.globalAlpha = .55; for (let i = 1; i < route.length; i++) line(route[i - 1], route[i]); c.globalAlpha = 1;
+    c.lineWidth = 3; c.setLineDash([7, 6]); line(me, near); c.setLineDash([]);
+  }
   hits.sort((a, b) => b.done - a.done || (a.m.type.group === 'travel') - (b.m.type.group === 'travel'));
   for (const q of hits) {
     q.px = X(q.m.x); q.py = Y(q.m.y) - r * LIFT; glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.done, q.m.type.pic);
   }
-  for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y) - r * LIFT; if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, '#ff9f7a'); label(c, p.name, px, py + r * LIFT + 14); hits.push({pin: p, px, py}); }
+  if (me && opt.guide && near) {
+    route.forEach((m, i) => { const x = X(m.x) + r * .85, y = Y(m.y) - r * (LIFT + .85); c.beginPath(); c.arc(x, y, 8, 0, 7); c.fillStyle = '#ff2d2d'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = '700 10px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillText(i + 1, x, y + 3.5); c.textAlign = 'left'; });
+    /* The name goes under the target, or on the line close to you while the target is out of view. */
+    if (!small) { let x = X(near.x), y = Y(near.y) + 15; const a = X(me.x), b = Y(me.y); if (x < 40 || y < 20 || x > w - 40 || y > h - 20) { const f = 150 / Math.hypot(x - a, y - b); x = a + (x - a) * f; y = b + (y - b) * f; } label(c, near.type.name + ', ' + far(near), x, y); }
+  }
+  for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y) - r * LIFT; if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, p.color || PIN); label(c, p.name, px, py + r * LIFT + 14); hits.push({pin: p, px, py}); }
   if (me) {
     const a = X(me.x), b = Y(me.y), old = performance.now() - seenAt > 3000;
     c.save(); c.translate(a, b); c.rotate(heading); c.beginPath(); c.moveTo(15, 0); c.lineTo(-10, 10); c.lineTo(-5, 0); c.lineTo(-10, -10); c.closePath();
@@ -564,6 +596,11 @@ function fit(c, win) { const d = win.devicePixelRatio || 1, w = c.clientWidth, h
 function frame() { if (dirty && MAP) { dirty = false; const [w, h] = fit(map, window); hits = paint(mctx, w, h, view, false); if (popped) place(); } requestAnimationFrame(frame); }
 /* A new window size keeps the whole region in view, as long as nobody has moved the map yet. */
 let homed = null;
+/* The small button in the corner, or H, leaves only the map. */
+const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', eye = off => EYE + (off ? '<path d="M4 20 20 4"/>' : '') + '</svg>';
+function bare(yes) { document.body.classList.toggle('bare', yes); const b = $('hud'), t = yes ? 'Show controls' : 'Hide controls'; b.innerHTML = eye(!yes); b.title = t + ' (H)'; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', yes); if (yes) { close(); showPlaces(false); } }
+$('hud').onclick = () => bare(!document.body.classList.contains('bare'));
+addEventListener('keydown', e => { if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !document.querySelector('dialog[open]')) $('hud').click(); });
 addEventListener('resize', () => { if (MAP && homed && !me && homed.x === view.x && homed.y === view.y && homed.s === view.s) home(); dirty = true; });
 
 /* ---------- Moving around ---------- */
@@ -593,7 +630,7 @@ map.onpointermove = e => {
 map.onpointerup = map.onpointercancel = e => {
   fingers.delete(e.pointerId); map.classList.remove('drag');
   if (pd && !pd.moved && e.type === 'pointerup' && e.button === 0) {
-    const q = pick(hits, e.clientX, e.clientY, 16);
+    const q = pick(hits, e.clientX, e.clientY, Math.max(16, 16 * looksLike.size));
     if (!q) close(); else open(q.pin ? {pin: q.pin} : {m: q.m});
   }
   pd = null;
@@ -603,7 +640,7 @@ map.onwheel = e => { e.preventDefault(); const c = opt.follow && me; zoomAt(Math
 map.onkeydown = e => { const d = 80 / view.s, k = {ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d]}[e.key]; if (k) { view.x += k[0]; view.y += k[1]; dirty = true; } else if (e.key === '+' || e.key === '=') $('zin').click(); else if (e.key === '-') $('zout').click(); };
 map.oncontextmenu = e => {
   e.preventDefault(); const x = view.x + (e.clientX - innerWidth / 2) / view.s, y = view.y + (e.clientY - innerHeight / 2) / view.s;
-  const name = prompt('Name this pin:', 'My pin'); if (name) { pins.push({id: Date.now(), name: name.slice(0, 60), r: MAP.id, x, y}); save('wuwa-pins', pins); refresh(); }
+  editPin({id: Date.now(), name: 'My pin', note: '', color: PIN, r: MAP.id, x, y}, true);
 };
 $('zin').onclick = () => zoomAt(1.5, innerWidth / 2, innerHeight / 2); $('zout').onclick = () => zoomAt(1 / 1.5, innerWidth / 2, innerHeight / 2);
 
@@ -617,9 +654,10 @@ function drawPop() {
   if (m) {
     p.append(el('h3', m.type.name), el('p', GROUPS.find(g => g[0] === m.type.group)[1]));
     if (TICK[m.type.group] || m.type.group === 'quests') col.append(el('button', got.has(m.id) ? 'Mark as not collected' : 'Mark as collected', () => { tick(m); drawPop(); }, got.has(m.id) ? '' : 'main'));
+    if (TICK[m.type.group] && !got.has(m.id)) col.append(el('button', skips.has(m.id) ? 'Guide me to this again' : 'Skip in the guide', () => { skips.has(m.id) ? unskip(m.id) : leave(m); drawPop(); }));
   } else {
-    p.append(el('h3', popped.pin.name), el('p', 'Your pin'));
-    col.append(el('button', 'Delete pin', () => { pins = pins.filter(q => q !== popped.pin); save('wuwa-pins', pins); close(); refresh(); }));
+    const n = popped.pin; p.append(el('h3', n.name), el('p', 'Your pin')); if (n.note) p.append(el('p', n.note, null, 'note'));
+    col.append(el('button', 'Edit pin', () => editPin(n)), el('button', 'Delete pin', () => { pins = pins.filter(q => q !== n); save('wuwa-pins', pins); close(); refresh(); }));
   }
   p.append(col); place();
 }
@@ -627,48 +665,108 @@ function place() {
   const o = popped.m || popped.pin, p = $('pop'), x = (o.x - view.x) * view.s + innerWidth / 2, y = (o.y - view.y) * view.s + innerHeight / 2;
   p.style.left = Math.max(8, Math.min(innerWidth - 262, x + 20)) + 'px'; p.style.top = Math.max(8, Math.min(innerHeight - p.offsetHeight - 8, y - 20)) + 'px';
 }
-function tick(m, only) { if (got.has(m.id)) { if (only) return; got.delete(m.id); } else got.add(m.id); save('wuwa-got', [...got]); nearest(); refresh(); }
+/* Name, note and color of a pin. A new one is only kept when it is saved. */
+function editPin(n, fresh) {
+  popped = {pin: n}; const p = $('pop'), name = el('input'), note = el('textarea'), dots = el('div', undefined, null, 'dots'), row = el('div', undefined, null, 'row'); let color = n.color || PIN;
+  const paintDots = () => dots.replaceChildren(...[['Salmon', PIN], ...COLORS].map(([t, v]) => { const b = el('button', undefined, () => { color = v; paintDots(); }); b.style.background = v; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', color === v); return b; }));
+  const keep = () => { n.name = name.value.trim().slice(0, 60) || 'My pin'; n.note = note.value.trim().slice(0, 1000); n.color = color; if (fresh) pins.push(n); save('wuwa-pins', pins); refresh(); open({pin: n}); };
+  name.value = n.name; name.maxLength = 60; name.setAttribute('aria-label', 'Name'); note.value = n.note || ''; note.rows = 3; note.maxLength = 1000; note.placeholder = 'Note (optional)'; note.setAttribute('aria-label', 'Note'); paintDots();
+  name.onkeydown = e => { if (e.key === 'Enter') keep(); }; row.style.cssText = 'display:flex;gap:6px'; row.append(el('button', 'Save', keep, 'main'), el('button', 'Cancel', () => fresh ? close() : open({pin: n})));
+  const col = el('div', undefined, null, 'col'); col.append(name, note, dots, row); p.replaceChildren(el('h3', fresh ? 'New pin' : 'Edit pin'), col); p.hidden = false; place(); name.focus(); name.select();
+}
+function tick(m, only) {
+  const had = got.has(m.id); if (had && only) return; had ? got.delete(m.id) : got.add(m.id); if (had) calm = m;
+  past.push({m, had}); if (past.length > 100) past.shift(); save('wuwa-got', [...got]); nearest(); refresh();
+}
+function leave(m) { skips.add(m.id); past.push({m, skip: true}); save('wuwa-skip', [...skips]); nearest(); refresh(); say('Skipped: ' + m.type.name, 'ok'); }
+function unskip(id) { skips.delete(id); past = past.filter(a => !(a.skip && a.m.id === id)); save('wuwa-skip', [...skips]); nearest(); refresh(); }
+/* Takes back the last Collected, Not collected or Skip. */
+function undo() {
+  const a = past.pop(); if (!a) return;
+  if (a.skip) { skips.delete(a.m.id); save('wuwa-skip', [...skips]); } else { a.had ? got.add(a.m.id) : got.delete(a.m.id); if (!a.had) calm = a.m; save('wuwa-got', [...got]); }
+  nearest(); refresh(); if (popped && popped.m) drawPop(); say('Taken back: ' + a.m.type.name + (a.skip ? ' is no longer skipped' : a.had ? ' is collected again' : ' is not collected'), 'ok');
+}
+$('undo').onclick = undo; $('nextgot').onclick = () => { if (near) tick(near, true); }; $('nextskip').onclick = () => { if (near) leave(near); };
 
 /* ---------- Panels ---------- */
 function icon(t) { const c = document.createElement('canvas'); c.width = c.height = 52; glyph(c.getContext('2d'), t.group, 26, 26, 25, t.color, false, t.pic, true); return c; }
 const doneIn = t => t.list.reduce((n, m) => n + got.has(m.id), 0);
-function saveOn() { save('wuwa-on', [...on]); nearest(); refresh(); }
+function saveOn(f) { using = f || null; save('wuwa-set', using); save('wuwa-on', [...on]); route = []; nearest(); refresh(); }
+function useFilter(f) { on = new Set(f.on); types.forEach(t => f.full.includes(t.group) && on.add(t.name)); saveOn(f); }
 function row(t) {
   const d = el('div', undefined, null, 'type'), b = el('button', undefined, () => { on.has(t.name) ? on.delete(t.name) : on.add(t.name); saveOn(); }, 't');
   b.setAttribute('aria-pressed', on.has(t.name)); b.append(icon(t), el('span', t.name), el('em', TICK[t.group] ? doneIn(t) + '/' + t.list.length : t.list.length));
   const o = el('button', 'Only', () => { on = new Set([t.name]); saveOn(); }, 'only'); o.title = 'Show only ' + t.name; d.append(b, o); return d;
 }
 function refresh() {
-  dirty = miniDirty = true;
+  dirty = miniDirty = true; showNext();
   const rail = $('rail'); rail.replaceChildren();
-  for (const [id, name] of [...GROUPS, null, ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']].map(g => g || ['', ''])) {
+  for (const [id, name] of TABS.map(g => g || ['', ''])) {
     if (!id) { rail.append(document.createElement('hr')); continue; }
     if (GROUPS.some(g => g[0] === id) && !types.some(t => t.group === id)) continue;
     const b = el('button', name, () => { group = group === id ? '' : id; refresh(); }); b.setAttribute('aria-pressed', group === id); rail.append(b);
   }
   $('panel').hidden = !group; if (!group) return;
   const list = $('list'), top = list.scrollTop, ts = types.filter(t => t.group === group); list.replaceChildren();
-  $('ptitle').textContent = [...GROUPS, ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']].find(g => g[0] === group)[1];
+  $('ptitle').textContent = TABS.find(g => g && g[0] === group)[1];
   $('pall').hidden = $('pnone').hidden = !ts.length;
   if (ts.length) ts.forEach(t => list.append(row(t)));
   else if (group === 'pins') {
     const d = el('div', undefined, null, 'pad stack'), mine = pins.filter(p => (p.r || 'huanglong') === MAP.id); d.append(el('p', mine.length ? 'Click a pin to go to it.' : 'Right-click the map to drop a pin.'));
-    mine.forEach(p => d.append(el('button', p.name, () => { if (me) setOpt('follow', false); view.x = p.x; view.y = p.y; view.s = Math.max(view.s, 2); open({pin: p}); }))); list.append(d);
+    mine.forEach(p => { const b = el('button', undefined, () => { if (me) setOpt('follow', false); view.x = p.x; view.y = p.y; view.s = Math.max(view.s, 2); open({pin: p}); }, 'pinrow'), i = el('i'), t = el('span', p.name); i.style.background = p.color || PIN; if (p.note) t.append(el('small', p.note)); b.append(i, t); d.append(b); }); list.append(d);
+  } else if (group === 'filters') {
+    filterPanel(list);
   } else if (group === 'look') {
     const d = el('div', undefined, null, 'pad stack'), pick = el('input'), dots = el('div', undefined, null, 'dots'), set = v => { looksLike.arrow = v; save('wuwa-look', looksLike); refresh(); };
     const show = document.createElement('canvas'); show.width = 120; show.height = 120; show.className = 'show'; const g = show.getContext('2d'); g.translate(60, 60); g.rotate(-Math.PI / 2); g.scale(2.4, 2.4); g.beginPath(); g.moveTo(15, 0); g.lineTo(-10, 10); g.lineTo(-5, 0); g.lineTo(-10, -10); g.closePath(); g.fillStyle = looksLike.arrow; g.strokeStyle = '#06120c'; g.lineWidth = 3; g.stroke(); g.fill();
-    for (const [n, v] of [['Green', '#6fd3a0'], ['Red', '#ff4d4d'], ['Orange', '#ff9a3c'], ['Yellow', '#ffe14d'], ['Cyan', '#4de1ff'], ['Blue', '#5a8dff'], ['Purple', '#b884ff'], ['Pink', '#ff7ac8'], ['White', '#ffffff']]) { const b = el('button', undefined, () => set(v)); b.style.background = v; b.title = n; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', looksLike.arrow === v); dots.append(b); }
+    for (const [n, v] of COLORS) { const b = el('button', undefined, () => set(v)); b.style.background = v; b.title = n; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', looksLike.arrow === v); dots.append(b); }
     pick.type = 'color'; pick.value = looksLike.arrow; pick.setAttribute('aria-label', 'Any color'); pick.oninput = () => { looksLike.arrow = pick.value; save('wuwa-look', looksLike); dirty = miniDirty = true; }; pick.onchange = () => set(pick.value);
-    const own = el('label', 'Any color ', null, 'own'); own.append(pick); d.append(el('p', 'Color of your arrow on the map and in the miniplayer.'), show, dots, own); list.append(d);
+    const own = el('label', 'Any color ', null, 'own'); own.append(pick); d.append(el('p', 'Color of your arrow on the map and in the miniplayer.'), show, dots, own);
+    for (const [k, t] of [['size', 'Icon size on the map'], ['mini', 'Icon size in the miniplayer']]) {
+      const l = el('label', undefined, null, 'slide'), n = el('b', Math.round(looksLike[k] * 100) + '%'), top = el('span', t), i = el('input'); top.append(n); i.type = 'range'; i.min = .5; i.max = 1.8; i.step = .1; i.value = looksLike[k];
+      i.oninput = () => { looksLike[k] = +i.value; n.textContent = Math.round(i.value * 100) + '%'; save('wuwa-look', looksLike); dirty = miniDirty = true; }; l.append(top, i); d.append(l);
+    }
+    list.append(d);
   } else {
+    const a = el('div', undefined, null, 'pad stack'); a.append(el('button', 'Show all maps', allMaps)); if (skips.size) a.append(el('button', 'Bring back ' + skips.size + ' skipped', () => { skips.clear(); past = past.filter(a => !a.skip); save('wuwa-skip', []); nearest(); refresh(); })); list.append(a);
     for (const t of types.filter(t => TICK[t.group])) { const n = doneIn(t), d = el('div', undefined, null, 'prog'); const bar = el('div'), i = el('i'); i.style.width = 100 * n / t.list.length + '%'; bar.append(i); d.append(el('b', n + '/' + t.list.length), el('span', t.name), bar); list.append(d); }
     const d = el('div', undefined, null, 'pad stack');
-    d.append(el('p', 'Progress is saved in this browser. Back it up now and then.'), el('button', 'Back up to a file', backup), el('button', 'Restore from a file', restore));
+    d.append(...autoText(),  el('button', 'Back up to a file', backup), el('button', 'Restore from a file', restore));
     d.append(el('p', 'Map data for ' + MAP.name + ' is from ' + MAP.date + '. It is checked every time you open WuWa Map.'));
     d.append(el('button', 'Change minimap circle', () => { if (stream) askBox(); else say('Start tracking first, then change the circle.', 'bad'); }), el('button', 'Save tracking report', report)); list.append(d);
   }
   list.scrollTop = top;
 }
+function filterPanel(list) {
+  const d = el('div', undefined, null, 'pad stack'), one = (f, own) => {
+    const w = el('div', undefined, null, 'set'), b = el('button', f.name, () => useFilter(f), 't'); b.setAttribute('aria-pressed', !!using && using.name === f.name && !!using.own === !!f.own); w.append(b);
+    if (own) { const x = el('button', '\u00d7', () => { if (!confirm('Delete the filter "' + f.name + '"?')) return; filters = filters.filter(q => q !== f); save('wuwa-sets', filters); refresh(); }); x.setAttribute('aria-label', 'Delete ' + f.name); w.append(x); } d.append(w);
+  };
+  d.append(el('p', 'Click a filter to show only its markers.')); READY.forEach(f => one(f)); filters.forEach(f => one(f, true));
+  d.append(el('p', 'Turn on the markers you want in the other tabs, then save them here.'), el('button', 'Save what is shown now', () => {
+    const name = (prompt('Name this filter:', '') || '').trim().slice(0, 40); if (!name) return; const old = filters.findIndex(f => f.name.toLowerCase() === name.toLowerCase());
+    if (old >= 0 && !confirm('Replace the filter "' + filters[old].name + '"?')) return;
+    const f = {name, own: true, on: [...on], full: GROUPS.map(g => g[0]).filter(g => { const l = types.filter(t => t.group === g); return l.length && l.every(t => on.has(t.name)); })};
+    if (old >= 0) filters[old] = f; else filters.push(f); save('wuwa-sets', filters); saveOn(f);
+  }, 'main')); list.append(d);
+}
+/* How much of every map is done. Reads the marker lists of the maps that were not open yet. */
+let allTurn = 0;
+async function allMaps() {
+  const mine = ++allTurn, rows = []; $('alllist').replaceChildren(); $('alltext').textContent = 'Counting\u2026'; if (!$('all').open) $('all').showModal();
+  if (!Object.keys(picNames).length) await learnNames();
+  for (const r of [...REG].sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+    try { if (!sets[r.id]) sets[r.id] = build(r, await pull('data/' + r.id + '/markers.js?' + r.stamp, 'm' + r.id)); } catch (e) { continue; }
+    if (mine !== allTurn || !$('all').open) return; const of = g => { const l = sets[r.id].filter(t => t.group === g); return [l.reduce((n, t) => n + doneIn(t), 0), l.reduce((n, t) => n + t.list.length, 0)]; }, a = of('chests'), b = of('collect'), done = a[0] + b[0], all = a[1] + b[1]; rows.push([done, all]);
+    const k = el('button', undefined, () => { $('all').close(); if (r.id !== MAP.id) choose(r.id); }), bar = el('div'), i = el('i'); i.style.width = (all ? 100 * done / all : 0) + '%'; bar.append(i);
+    k.append(el('span', r.name), el('em', 'Chests ' + a.join('/')), el('em', 'Collectibles ' + b.join('/')), el('em', all ? share(done, all) : '\u2013'), bar); $('alllist').append(k);
+    await new Promise(ok => setTimeout(ok));
+  }
+  const d = rows.reduce((n, q) => n + q[0], 0), t = rows.reduce((n, q) => n + q[1], 0); $('alltext').textContent = d + ' of ' + t + ' chests and collectibles (' + share(d, t) + '). Click a map to open it.';
+}
+/* Never says 100% before everything is done, or 0% once something is. */
+const share = (n, of) => (n && n < of ? Math.max(1, Math.min(99, Math.round(100 * n / of))) : n ? 100 : 0) + '%';
+$('allclose').onclick = () => $('all').close();
 $('pall').onclick = () => { types.forEach(t => t.group === group && on.add(t.name)); saveOn(); }; $('pnone').onclick = () => { types.forEach(t => t.group === group && on.delete(t.name)); saveOn(); }; $('pclose').onclick = () => { group = ''; refresh(); };
 $('search').oninput = () => {
   const q = $('search').value.trim().toLowerCase(), f = $('found'); f.hidden = !q; if (!q) return; f.style.left = $('search').getBoundingClientRect().left + 'px';
@@ -676,7 +774,7 @@ $('search').oninput = () => {
   if (!r.length) f.append(el('div', 'No marker type matches that.', null, 'pad'));
   r.forEach(t => f.append(el('button', t.name + ' (' + t.list.length + ')', () => { on.add(t.name); group = t.group; $('search').value = ''; f.hidden = true; saveOn(); })));
 };
-function setOpt(k, v) { opt[k] = v; save('wuwa-opt', opt); document.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); if (k === 'follow' && v && me) { view.x = me.x; view.y = me.y; view.s = Math.max(view.s, 1.5); } dirty = miniDirty = true; }
+function setOpt(k, v) { opt[k] = v; save('wuwa-opt', opt); document.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); if (k === 'follow' && v && me) { view.x = me.x; view.y = me.y; view.s = Math.max(view.s, 1.5); } if (k === 'route' && v && !opt.guide) setOpt('guide', true); if (k === 'guide' && !v && opt.route) return setOpt('route', false); if (k === 'route') { route = []; nearest(); if (v && !me) say('The route starts as soon as tracking finds you.'); } showNext(); dirty = miniDirty = true; }
 /* The list of maps, A to Z. REG keeps its own order, because the tracker searches in it. */
 let placeAt = 0;
 const plain = t => t.toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -702,9 +800,38 @@ $('placeq').onkeydown = e => {
 document.addEventListener('pointerdown', e => { if (!$('places').hidden && !e.target.closest('#places,#where')) showPlaces(false); }, true);
 document.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => setOpt(b.dataset.opt, !opt[b.dataset.opt]));
 
+/* ---------- Backups ---------- */
+const allOf = () => ({wuwa: 1, at: Date.now(), got: [...got], pins, skips: [...skips], sets: filters, on: on ? [...on] : [], look: looksLike, opt});
+const texts = l => Array.isArray(l) && l.every(t => typeof t === 'string');
 function backup() {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({wuwa: 1, got: [...got], pins})], {type: 'application/json'}));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(allOf())], {type: 'application/json'}));
   a.download = 'wuwa-progress-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+/* Old backups only hold the collected markers and pins. */
+function takeBack(o) {
+  if (!o || !o.wuwa || !texts(o.got) || !Array.isArray(o.pins)) throw Error('not a backup');
+  got = new Set(o.got); pins = o.pins.filter(p => p && isFinite(p.x) && isFinite(p.y)).map(p => ({...p, name: String(p.name || 'My pin'), note: String(p.note || ''), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : PIN}));
+  if (texts(o.skips)) skips = new Set(o.skips); if (Array.isArray(o.sets)) filters = o.sets.filter(f => f && f.name && texts(f.on) && texts(f.full)); if (texts(o.on) && o.on.length) { on = new Set(o.on); using = null; }
+  if (o.look) for (const k of ['size', 'mini']) if (o.look[k] >= .5 && o.look[k] <= 1.8) looksLike[k] = +o.look[k]; if (o.look && /^#[0-9a-f]{6}$/i.test(o.look.arrow)) looksLike.arrow = o.look.arrow;
+  past = []; route = []; calm = null; save('wuwa-got', [...got]); save('wuwa-pins', pins); save('wuwa-skip', [...skips]); save('wuwa-sets', filters); save('wuwa-set', using); save('wuwa-on', [...on]); save('wuwa-look', looksLike); nearest(); refresh(); say('Backup restored.', 'ok');
+}
+/* The program keeps backups in its own folder. It opens a door for a moment after it starts (status.js says where), and the page hands its progress over. If the browser refuses that, the page downloads one a day, which the program files away the next time it starts. */
+let kept = [], doors = {}, asked = false, backupNote = '';
+window.WUWA_BACKUP = l => { kept = Array.isArray(l) ? l : []; };
+const many = n => n + (n === 1 ? ' pin' : ' pins');
+const when = t => new Date(t).toLocaleString('en', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
+const sign = () => got.size + '|' + pins.length + '|' + JSON.stringify([[...got], pins, [...skips], filters]).split('').reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, 7);
+async function handOver() {
+  if (!asked && kept.length && !got.size && !pins.length && load('wuwa-fresh', 0) !== kept[0].at) { asked = true; const k = kept[0]; $('asktext').textContent = 'This browser has no saved progress, but there is a backup from ' + when(k.at) + ' with ' + k.got + ' collected and ' + many(k.pins) + '. Restore it?'; $('ask').hidden = false; $('askyes').onclick = () => { $('ask').hidden = true; try { takeBack(k.data); } catch (e) { say('That backup could not be read.', 'bad'); } }; $('askno').onclick = () => { $('ask').hidden = true; save('wuwa-fresh', k.at); }; }
+  const d = news.door; if (!d || !(got.size || pins.length || filters.length) || (doors[d.key] || 0) > 1) return; doors[d.key] = (doors[d.key] || 0) + 1; const mark = sign();
+  let ok = false; try { const c = new AbortController(), t = setTimeout(() => c.abort(), 9000), r = await fetch('http://127.0.0.1:' + d.port + '/' + d.key, {method: 'POST', body: JSON.stringify(allOf()), signal: c.signal}); clearTimeout(t); ok = r.ok; } catch (e) {}
+  if (ok) { doors[d.key] = 9; save('wuwa-kept', {at: Date.now(), mark, how: 'folder'}); if (group === 'progress') refresh(); return; }
+  const last = load('wuwa-kept', {at: 0}); if (doors[d.key] < 2 || last.mark === mark || Date.now() - last.at < 72e6) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(allOf())], {type: 'application/json'})); a.download = 'wuwa-progress-auto.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); save('wuwa-kept', {at: Date.now(), mark, how: 'downloads'}); if (group === 'progress') refresh();
+}
+function autoText() {
+  const l = load('wuwa-kept', null), out = [el('p', l ? 'Last automatic backup: ' + when(l.at) + (l.how === 'downloads' ? ', in your Downloads folder. WuWa Map moves it to its own folder next time.' : '.') : 'Your progress is backed up each time you open WuWa Map. No backup has been made yet.')];
+  for (const k of kept) out.push(el('button', 'Restore ' + k.got + ' collected from ' + when(k.at), () => { if (confirm('Replace your current progress (' + got.size + ' collected, ' + many(pins.length) + ') with this backup (' + k.got + ' collected, ' + many(k.pins) + ')?')) try { takeBack(k.data); } catch (e) { say('That backup could not be read.', 'bad'); } })); return out;
 }
 function restore() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json';
@@ -712,7 +839,7 @@ function restore() {
     try {
       const o = JSON.parse(await i.files[0].text()); if (!o.wuwa || !Array.isArray(o.got) || !Array.isArray(o.pins)) throw 0;
       if (!confirm('Replace your current progress with this backup (' + o.got.length + ' collected, ' + o.pins.length + ' pins)?')) return;
-      got = new Set(o.got); pins = o.pins; save('wuwa-got', [...got]); save('wuwa-pins', pins); nearest(); refresh(); say('Backup restored.', 'ok');
+      takeBack(o);
     } catch (e) { say('That file is not a backup from this map.', 'bad'); }
   }; i.click();
 }
@@ -885,10 +1012,35 @@ function report() {
   ['v' + APP + ', region ' + MAP.id + ', mode ' + mode + ', arrow ' + (arrow(snap()) ? 'seen' : 'not seen'), 'Picture ' + video.videoWidth + 'x' + video.videoHeight, 'Circle ' + [ring.x, ring.y, ring.r].map(v => v.toFixed(4)).join(' '), 'Width ' + Math.round(dia) + ' m, score ' + lastScore.toFixed(3)].forEach((t, i) => x.fillText(t, 10, 440 + i * 20));
   log.slice(-36).forEach((t, i) => x.fillText(t, 430, 24 + i * 16)); const a = document.createElement('a'); a.download = 'wuwa-tracking-report.png'; a.href = c.toDataURL('image/png'); a.click();
 }
-function nearest() { near = null; if (!me || !on) return; let d = Infinity; for (const t of shown()) if (TICK[t.group]) for (const m of t.list) { const k = (m.x - me.x) ** 2 + (m.y - me.y) ** 2; if (k < d && !got.has(m.id)) { d = k; near = m; } } }
+function gap(m) { return Math.hypot(m.x - me.x, m.y - me.y); }
+const DIRS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+function far(m) { const d = gap(m); return (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km') + ' ' + DIRS[(Math.round(Math.atan2(m.y - me.y, m.x - me.x) / (Math.PI / 4)) + 8) % 8]; }
+function nearest() {
+  near = here = null; if (!me || !on) { route = []; return showNext(); }
+  let a = Infinity, b = Infinity; const left = [], want = opt.route;
+  for (const t of shown()) if (TICK[t.group]) for (const m of t.list) { if (got.has(m.id)) continue; const k = (m.x - me.x) ** 2 + (m.y - me.y) ** 2; if (k < a) { a = k; here = m; } if (skips.has(m.id)) continue; if (want) left.push(m); if (k < b) { b = k; near = m; } }
+  if (!want) route = []; else {
+    /* The order stays while you follow it. It is made again after a change, or when you go another way. */
+    if (route.length) routeMin = Math.min(routeMin, gap(route[0]));
+    if (!route.length || route.length < Math.min(10, left.length) || route.some(m => got.has(m.id) || skips.has(m.id)) || gap(route[0]) > routeMin + 80) { route = plan(left); routeMin = route.length ? gap(route[0]) : 0; }
+    near = route[0] || null;
+  }
+  showNext();
+}
+/* The next 10 markers: always the closest one first, then untangled so lines do not cross. */
+function plan(left) {
+  const l = [], d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), used = new Set(); let at = me;
+  while (l.length < 10 && l.length < left.length) { let b = null, k = Infinity; for (const m of left) { const z = d(at, m); if (z < k && !used.has(m)) { k = z; b = m; } } l.push(b); used.add(b); at = b; }
+  for (let again = true, n = 0; again && n < 30; n++) { again = false; for (let i = 0; i < l.length - 1; i++) for (let j = i + 1; j < l.length; j++) { const p = i ? l[i - 1] : me, q = l[j + 1], now = d(p, l[i]) + (q ? d(l[j], q) : 0), then = d(p, l[j]) + (q ? d(l[i], q) : 0); if (then < now - .01) { l.splice(i, j - i + 1, ...l.slice(i, j + 1).reverse()); again = true; } } }
+  return l;
+}
+/* What the guide leads to, next to its buttons. */
+function showNext() { const g = me && opt.guide && near; $('next').hidden = !g && !past.length; $('nexttext').textContent = g ? near.type.name + ', ' + far(near) : ''; $('nextgot').hidden = $('nextskip').hidden = !g; $('undo').disabled = !past.length; }
 function auto() {
-  if (!opt.auto || !near || Math.hypot(near.x - me.x, near.y - me.y) > 5) { nearId = null; return; }
-  if (nearId !== near.id) { nearId = near.id; nearSince = performance.now(); } else if (performance.now() - nearSince > 3000) { say('Collected: ' + near.type.name, 'ok'); nearId = null; tick(near, true); }
+  /* One that was just taken back is left alone until you walk away from it. */
+  if (calm && gap(calm) > 15) calm = null;
+  if (!opt.auto || !here || calm && here.id === calm.id || gap(here) > 5) { nearId = null; return; }
+  if (nearId !== here.id) { nearId = here.id; nearSince = performance.now(); } else if (performance.now() - nearSince > 3000) { say('Collected: ' + here.type.name, 'ok'); nearId = null; tick(here, true); }
 }
 
 /* ---------- Miniplayer ---------- */
@@ -898,18 +1050,20 @@ $('mini').onclick = async () => {
   if (pip) return pip.close();
   let w; try { w = await documentPictureInPicture.requestWindow({width: 360, height: 360}); } catch (e) { return say('The miniplayer did not open: ' + e.message, 'bad'); }
   const d = w.document, st = d.createElement('style');
-  st.textContent = 'body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;gap:6px;align-items:center;padding:6px;background:#111824}span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}';
-  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button');
-  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); b.append(s, k, o, i); d.body.append(c, b);
+  st.textContent = 'body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}';
+  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button');
+  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; b.append(s, k, sk, un, o, i); d.body.append(c, b, ey);
+  const bareMini = yes => { b.hidden = yes; ey.innerHTML = eye(!yes); ey.title = yes ? 'Show controls' : 'Hide controls'; ey.setAttribute('aria-label', ey.title); }; bareMini(!!load('wuwa-minibare', false));
+  ey.onclick = () => { bareMini(!b.hidden); save('wuwa-minibare', b.hidden); drawMini(); }; sk.onclick = () => { if (near) leave(near); }; un.onclick = undo;
   const z = f => { miniS = Math.max(.2, Math.min(8, miniS * f)); drawMini(); };
   o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => { if (near) tick(near, true); }; c.onwheel = e => z(e.deltaY < 0 ? 1.15 : 1 / 1.15);
-  c.onclick = e => { const q = pick(w.hits || [], e.offsetX, e.offsetY, 15); if (q && q.m && TICK[q.m.type.group]) tick(q.m); };
-  w.c = c; w.s = s; w.k = k; pip = w; $('mini').textContent = 'Close miniplayer'; w.addEventListener('resize', drawMini); w.addEventListener('pagehide', () => { pip = null; $('mini').textContent = 'Miniplayer'; }); drawMini();
+  c.onclick = e => { const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m && TICK[q.m.type.group]) tick(q.m); };
+  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; pip = w; $('mini').textContent = 'Close miniplayer'; w.addEventListener('resize', drawMini); w.addEventListener('pagehide', () => { pip = null; $('mini').textContent = 'Miniplayer'; }); drawMini();
 };
 function drawMini() {
   if (!pip || !MAP) return; miniDirty = false; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, me ? {x: me.x, y: me.y, s: miniS} : {...view}, true);
-  const dirs = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']; pip.k.disabled = !near;
-  pip.s.textContent = near ? near.type.name + ', ' + Math.round(Math.hypot(near.x - me.x, near.y - me.y)) + ' m ' + dirs[(Math.round(Math.atan2(near.y - me.y, near.x - me.x) / (Math.PI / 4)) + 8) % 8] : me ? 'Nothing left nearby' : 'Waiting for your position';
+  pip.k.disabled = pip.sk.disabled = !near; pip.un.disabled = !past.length;
+  pip.s.textContent = near ? near.type.name + ', ' + far(near) : me ? 'Nothing left nearby' : 'Waiting for your position';
 }
 
 /* A worker clock keeps going while the game is in front. */
@@ -930,10 +1084,10 @@ async function regions() {
   for (const d of changed) { if (before.some(b => b.id === d.id)) { delete sets[d.id]; delete looks[d.id]; } ready.delete(d.id); }
   w.hidden = !REG.length; if (!$('places').hidden) places();
   if (!MAP) { if (REG.length) { const want = load('wuwa-region', ''); await go(REG.some(r => r.id === want) ? want : REG[0].id); if (!stream) say('Ready. Start tracking to see yourself on the map.'); } }
-  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { if (d.flat) await learnNames(); sets[d.id] = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); nearest(); refresh(); } w.textContent = MAP.name; }
+  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { if (d.flat) await learnNames(); sets[d.id] = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); route = []; nearest(); refresh(); } w.textContent = MAP.name; }
   prepare();
 }
-let stampSeen = '';
+let stampSeen = '', keepSeen = null;
 /* Reads the lists of icons again. Says whether they changed. */
 async function icons() {
   const old = iconNote; iconNote = ''; await fetchNote('data/site-icons.js'); await fetchNote('data/my-icons.js');
@@ -942,13 +1096,14 @@ async function icons() {
 /* Gives the open map its new icons without moving it. */
 async function remake() {
   if (!MAP) return; const d = MAP; for (const k in sets) delete sets[k]; if (d.flat) await learnNames();
-  const l = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); if (MAP !== d) return; sets[d.id] = types = l; markers = types.flatMap(t => t.list); nearest(); refresh();
+  const l = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); if (MAP !== d) return; sets[d.id] = types = l; markers = types.flatMap(t => t.list); route = []; nearest(); refresh();
 }
 async function listen() {
-  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
+  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } handOver(); } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
   setTimeout(listen, news.busy ? 2000 : 8000);
 }
 async function start() {
+  bare(false);
   say('Getting the first map. This page fills in by itself.'); $('where').hidden = true; setOpt('follow', opt.follow); requestAnimationFrame(frame); await icons(); await regions().catch(e => say(e.message, 'bad')); listen();
 }
 addEventListener('load', start);

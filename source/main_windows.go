@@ -120,3 +120,15 @@ func fillScreen(before map[uintptr]bool) {
 	}
 	note("The map's window was not found, so its size stays as it is.")
 }
+
+// The user's Downloads folder, wherever it is.
+func downloads() string {
+	id := [16]byte{0x90, 0xe2, 0x4d, 0x37, 0x3f, 0x12, 0x65, 0x45, 0x91, 0x64, 0x39, 0xc4, 0x92, 0x5e, 0x46, 0x7b}
+	var p *uint16
+	r, _, _ := shell.NewProc("SHGetKnownFolderPath").Call(uintptr(unsafe.Pointer(&id[0])), 0, 0, uintptr(unsafe.Pointer(&p)))
+	if r != 0 || p == nil {
+		return ""
+	}
+	defer syscall.NewLazyDLL("ole32.dll").NewProc("CoTaskMemFree").Call(uintptr(unsafe.Pointer(p)))
+	return syscall.UTF16ToString(unsafe.Slice(p, 1024)[:])
+}

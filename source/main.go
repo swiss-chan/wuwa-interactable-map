@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 14
+const app = 17
 
 //go:embed page.html
 var page string
@@ -97,6 +97,8 @@ func main() {
 		}
 	}
 	myIcons()
+	collectDownloads()
+	showBackups()
 	known()
 	official := []*region{}
 	for _, id := range officialDirs() {
@@ -113,13 +115,19 @@ func main() {
 			return
 		}
 	}
+	openDoor()
+	bad, pct := "", 100
 	if err := download(); err != nil {
 		note("Stopped: %v", err)
-		tell("", 0, false, err.Error(), true)
-		return
+		bad, pct = err.Error(), 0
+	} else {
+		bad = strings.TrimSpace(failed)
+		note("Everything is up to date.%s", failed)
 	}
-	tell("", 100, false, strings.TrimSpace(failed), true)
-	note("Everything is up to date.%s", failed)
+	tell("", pct, false, bad, true)
+	waitForPage()
+	showBackups()
+	tell("", pct, false, bad, true)
 }
 
 // Tells the page which pictures are in the my-icons folder. They replace the icons of the marker types they are named after.
@@ -205,13 +213,15 @@ func put(path string, b []byte) (err error) {
 }
 
 type note1 struct {
-	App   int    `json:"app"`
-	Busy  bool   `json:"busy"`
-	Pct   int    `json:"pct"`
-	At    int64  `json:"at"`
-	Stamp string `json:"stamp"`
-	Text  string `json:"text"`
-	Error string `json:"error"`
+	App   int       `json:"app"`
+	Busy  bool      `json:"busy"`
+	Pct   int       `json:"pct"`
+	At    int64     `json:"at"`
+	Stamp string    `json:"stamp"`
+	Text  string    `json:"text"`
+	Error string    `json:"error"`
+	Keeps string    `json:"keeps"`
+	Door  *doorNote `json:"door,omitempty"`
 }
 
 // Leaves a note for the page about how far the download is.
@@ -220,7 +230,7 @@ func tell(text string, pct int, busy bool, bad string, now bool) {
 		return
 	}
 	lastTell = time.Now()
-	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad})
+	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad, keeps, door})
 	put(filepath.Join(data, "status.js"), []byte("WUWA_STATUS("+string(b)+");"))
 }
 

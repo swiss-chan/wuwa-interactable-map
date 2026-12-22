@@ -35,3 +35,5 @@ func restart(me string) error {
 	return c.Start()
 }
 func openMap() { fmt.Println("OPEN", filepath.Join(home, "wuwa-map.html")) }
+
+func downloads() string { return os.Getenv("WUWA_TEST_DOWNLOADS") }
