@@ -4,7 +4,7 @@ set "WUWA_SELF=%~f0"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$t = [IO.File]::ReadAllText($env:WUWA_SELF); $i = $t.IndexOf('#===' + 'APP'); $j = $t.IndexOf('#===' + 'PAGE'); & ([scriptblock]::Create($t.Substring($i, $j - $i)))"
 if errorlevel 1 pause
 exit /b
-#===APP 7
+#===APP 8
 # WuWa Map. Double-click the file to run it. It opens the map, then downloads and refreshes the maps from wuthering.gg.
 # It keeps everything in one folder: %LOCALAPPDATA%\WuWa Map. It never touches the game.
 $ErrorActionPreference = 'Stop'
@@ -102,7 +102,7 @@ if (-not $mine) { Open-Map; return }
 
 $client = New-Object System.Net.Http.HttpClient
 $client.Timeout = [TimeSpan]::FromSeconds(30)
-$client.DefaultRequestHeaders.UserAgent.ParseAdd('wuwa-private-map/5.0')
+$client.DefaultRequestHeaders.UserAgent.ParseAdd('wuwa-private-map/8.0')
 
 function Get-Text([string]$url) {
   for ($n = 1; ; $n++) {
@@ -252,7 +252,7 @@ function Save-Look($r, [string]$dir) {
 function Read-Info([string]$id) { $f = Join-Path (Join-Path $data $id) 'info.txt'; if (Test-Path -LiteralPath $f) { try { return [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { } }; return $null }
 function Save-Info($r, [string]$dir, [int]$zoom, $groups, [string]$chunk) {
   $g = (@($groups) | ForEach-Object { '"' + $_ + '"' }) -join ','; $now = [DateTime]::UtcNow
-  Put (Join-Path $dir 'info.txt') "{`"id`":$(Quote $r.id),`"name`":$(Quote $r.name),`"size`":$($r.size),`"startX`":$($r.startX),`"startY`":$($r.startY),`"xOff`":$($r.xOff),`"yOff`":$($r.yOff),`"minZoom`":2,`"maxZoom`":$zoom,`"fine`":$($r.fine),`"coarse`":$($r.coarse),`"blocks`":[$g],`"look`":4,`"chunk`":$(Quote $chunk),`"date`":`"$($now.ToString('yyyy-MM-dd'))`",`"stamp`":`"$($now.Ticks)`"}"
+  Put (Join-Path $dir 'info.txt') "{`"id`":$(Quote $r.id),`"name`":$(Quote $r.name),`"size`":$($r.size),`"startX`":$($r.startX),`"startY`":$($r.startY),`"xOff`":$($r.xOff),`"yOff`":$($r.yOff),`"minZoom`":2,`"maxZoom`":$zoom,`"fine`":$($r.fine),`"coarse`":$($r.coarse),`"blocks`":[$g],`"look`":4,`"chunk`":$(Quote $chunk),`"date`":`"$($now.ToString('yyyy-MM-dd'))`"$($r.extra),`"stamp`":`"$($now.Ticks)`"}"
   Save-List
 }
 function Save-List {
@@ -260,10 +260,95 @@ function Save-List {
   $script:stamp = "$([DateTime]::UtcNow.Ticks)"; Put (Join-Path $data 'regions.js') ('WUWA_REGIONS([' + ($all -join ',') + ']);'); Tell '' 0 $true '' $true
 }
 
+# Downloads a list of files, four at a time: url, path. Files that exist are skipped, or with $check only fetched if they changed.
+# Returns the paths that are not on the site.
+function Save-Files($list, [string]$label, [bool]$check) {
+  $jobs = New-Object 'System.Collections.Generic.Queue[object]'; $none = @(); $bad = 0; $done = 0; $new = 0
+  foreach ($f in $list) { if ($check -or -not [IO.File]::Exists($f[1])) { $jobs.Enqueue($f) } }
+  $total = [math]::Max(1, $jobs.Count)
+  while ($jobs.Count) {
+    $batch = @(); while ($jobs.Count -and $batch.Count -lt 4) {
+      $j = $jobs.Dequeue(); $q = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $j[0])
+      if ([IO.File]::Exists($j[1])) { $md5 = [Security.Cryptography.MD5]::Create(); [void]$q.Headers.TryAddWithoutValidation('If-None-Match', '"' + [BitConverter]::ToString($md5.ComputeHash([IO.File]::ReadAllBytes($j[1]))).Replace('-', '') + '"') }
+      $batch += , @($j, $client.SendAsync($q))
+    }
+    foreach ($b in $batch) {
+      $j = $b[0]; $code = 0; $bytes = $null
+      try { $a = $b[1].GetAwaiter().GetResult(); $code = [int]$a.StatusCode; if ($code -eq 200) { $bytes = $a.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult() }; $a.Dispose() } catch { $code = 0 }
+      if ($code -eq 200 -and $bytes.Length -gt 0) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($j[1])); [IO.File]::WriteAllBytes($j[1] + '.new', $bytes); if ([IO.File]::Exists($j[1])) { [IO.File]::Delete($j[1]) }; [IO.File]::Move($j[1] + '.new', $j[1]); $new++; $done++; $bad = 0 }
+      elseif ($code -eq 304) { $done++; $bad = 0 }
+      elseif ($code -eq 404) { $none += $j[1]; $done++; $bad = 0 }
+      elseif ($code -eq 403 -or $code -eq 429) { throw 'The site asked us to slow down. The rest will continue next time you open WuWa Map.' }
+      else { $bad++; if ($bad -ge 12) { throw 'The connection keeps failing. The rest will continue next time you open WuWa Map.' }; Start-Sleep -Milliseconds 500; $jobs.Enqueue($j) }
+    }
+    Tell $label ([int][math]::Min(100, 100 * $done / $total)) $true '' $false
+  }
+  $script:fresh = $new; return $none
+}
+
+# The marker icons from wuthering.gg.
+function Save-Icons {
+  $dir = Join-Path $data 'icons'; [void][IO.Directory]::CreateDirectory($dir); $noFile = Join-Path $dir 'none.txt'; $seen = @{}; $no = @{}; $list = @()
+  if ([IO.File]::Exists($noFile)) { foreach ($l in [IO.File]::ReadAllLines($noFile)) { $no[$l] = 1 } }
+  foreach ($q in $script:rows) {
+    $f = Join-Path (Join-Path $data $q.id) 'markers.js'; if (-not [IO.File]::Exists($f)) { continue }
+    $m = [regex]::Match([IO.File]::ReadAllText($f), '","([A-Za-z0-9+/=]*)"\)'); if (-not $m.Success) { continue }
+    $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value))
+    foreach ($i in [regex]::Matches($t, 'UnlockMarkPic["'']?\s*:\s*["'']([A-Za-z0-9_.-]+\.png)["'']')) { $seen[$i.Groups[1].Value] = 1 }
+  }
+  foreach ($n in $seen.Keys) { if (-not $no[$n]) { $where = 'items'; if ($n -match '^SP_Icon(Monster|RedMonster|Map)') { $where = 'mapicons' }; $list += , @("$Base/images/$where/$n", (Join-Path $dir $n)) } }
+  $miss = @(Save-Files $list 'Downloading icons' $false)
+  if ($miss.Count) {
+    $again = @(); foreach ($m in $miss) { $n = [IO.Path]::GetFileName($m); $where = 'mapicons'; if ($n -match '^SP_Icon(Monster|RedMonster|Map)') { $where = 'items' }; $again += , @("$Base/images/$where/$n", $m) }
+    foreach ($m in @(Save-Files $again 'Downloading icons' $false)) { [IO.File]::AppendAllText($noFile, [IO.Path]::GetFileName($m) + "`n") }
+  }
+}
+
+# Regions that wuthering.gg does not have yet come from the official map (kurobbs.com). One picture there covers 850 m.
+$KuroStatic = 'https://web-static.kurobbs.com'; $KuroApi = 'https://api.kurobbs.com'; if ($env:WUWA_TEST_SITE) { $KuroStatic = "$Base/kuro"; $KuroApi = "$Base/kuro" }
+$KuroSeen = '1', '3', '4', '900'; $KuroNames = @{ '5' = 'Sierra Buffalo' }
+function Add-Official {
+  $body = New-Object System.Net.Http.StringContent('{}', [Text.Encoding]::UTF8, 'application/json')
+  $a = $client.PostAsync("$KuroApi/map/core/config/getMapResource", $body).GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult()
+  $v = [regex]::Match($a, '"data"\s*:\s*"([A-Fa-f0-9]{32})"').Groups[1].Value; if (-not $v) { throw 'the official map did not give its version' }
+  $countries = (Get-Text "$KuroStatic/mcmap/country/$v/country.json") | ConvertFrom-Json
+  $groups = @{}
+  foreach ($c in $countries) { if ($KuroSeen -contains "$($c.countryId)") { continue }
+    foreach ($area in $c.countrys) { foreach ($spot in @($area) + @($area.children)) { if (-not $spot -or $null -eq $spot.xPosition) { continue }
+      $state = "$($spot.stateId)"; if (-not $state) { $state = "$($area.stateId)" }; $k = "$($c.countryId)|$state"; if (-not $groups[$k]) { $groups[$k] = @() }
+      $groups[$k] += , @(([double]$spot.xPosition / 100), ([double]$spot.yPosition / 100)) } } }
+  foreach ($k in @($groups.Keys | Sort-Object)) {
+    $country, $state = $k.Split('|'); $id = "official-$country-$state"
+    $name = $KuroNames[$country]; if (-not $name) { $name = "New region $country" }; if (@($groups.Keys | Where-Object { $_.StartsWith("$country|") }).Count -gt 1 -and $state -ne '8') { $name += " (map $state)" }
+    $tx = @($groups[$k] | ForEach-Object { [int][math]::Floor($_[0] / 850) + 1 } | Sort-Object); $ty = @($groups[$k] | ForEach-Object { [int][math]::Ceiling(-$_[1] / 850) } | Sort-Object)
+    $x0 = $tx[0] - 2; $x1 = $tx[-1] + 2; $y0 = $ty[0] - 2; $y1 = $ty[-1] + 2; $wide = [math]::Max($x1 - $x0, $y1 - $y0) + 1; $z = 2; while ([math]::Pow(2, $z) -lt $wide) { $z++ }
+    if ($z -gt 6) { throw "$name is larger than expected" }
+    # Keep an earlier starting corner, so saved positions and pins stay right when the region grows.
+    $info = Read-Info $id; if ($info -and $info.x0 -le $x0 -and $info.y1 -ge $y1 -and [math]::Pow(2, $info.coarse) -ge [math]::Max($x1 - $info.x0, $info.y1 - $y0) + 1) { $x0 = $info.x0; $y1 = $info.y1; $z = $info.coarse }
+    $row = [pscustomobject]@{ id = $id; name = $name; page = ''; list = ''; pics = ''; size = [long](850 * [math]::Pow(2, $z)); startX = [long](-($x0 - 1) * 850); startY = [long]($y1 * 850); xOff = 0; yOff = 0; max = $z + 2; coarse = $z; fine = $z + 1; step = '' }
+    $script:rows += $row; $dir = Join-Path $data $id; [void][IO.Directory]::CreateDirectory($dir)
+    if ($info -and $info.look -eq 4 -and $info.chunk -eq "$v|$x1|$y0") { Save-List; continue }
+    Write-Host "  $name (official map)"
+    foreach ($f in @('position', "$KuroStatic/mcmap/position/$state/position.json"), @('catalog', "$KuroStatic/mcmap/catalog/$v/$state/catalog.json")) { [void](Save-Files (, @($f[1], (Join-Path $dir "$($f[0]).json"))) "Downloading $name" $true) }
+    $list = @(); for ($x = $x0; $x -le $x1; $x++) { for ($y = $y0; $y -le $y1; $y++) { $list += , @("$KuroStatic/mcmap/tiles/$v/$state/${state}_${x}_$y.png", (Join-Path $dir "tiles/$z/$($x - $x0)/$($y1 - $y).png")) } }
+    $miss = @(Save-Files $list "Downloading $name" $true); Write-Host "    $($script:fresh) downloaded, $($list.Count - $miss.Count - $script:fresh) already here"
+    $look = Join-Path $dir 'look'; [void][IO.Directory]::CreateDirectory($look); $groups2 = @()
+    foreach ($f in $list) { if ([IO.File]::Exists($f[1])) { $gy = [IO.Path]::GetFileNameWithoutExtension($f[1]); $gx = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($f[1])); Write-Pack (Join-Path $look "f-$gx-$gy.js") $id "f-$gx-$gy" @("$z/$gx/$gy") (Join-Path $dir 'tiles'); $groups2 += "$gx-$gy" } }
+    if (-not $groups2.Count) { throw "$name has no pictures yet" }
+    $b64 = @('position', 'catalog') | ForEach-Object { $f = Join-Path $dir "$_.json"; $t = ''; if ([IO.File]::Exists($f)) { $t = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f)) }; $t }
+    Put (Join-Path $dir 'markers.js') ('WUWA_MARKERS("' + $id + '",{"country":' + $country + ',"position":"' + $b64[0] + '","catalog":"' + $b64[1] + '"});')
+    $row | Add-Member -NotePropertyName extra -NotePropertyValue ",`"flat`":true,`"x0`":$x0,`"y1`":$y1,`"icons`":$(Quote $KuroStatic)"
+    Save-Info $row $dir ($z + 2) $groups2 "$v|$x1|$y0"
+  }
+}
+
 $failed = ''
 try {
   $script:rows = @($known -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Read-Row $_ })
+  # Regions from the official map that are already here.
+  foreach ($d in [IO.Directory]::GetDirectories($data, 'official-*')) { $i = Read-Info ([IO.Path]::GetFileName($d)); if ($i) { $script:rows += [pscustomobject]@{ id = $i.id } } }
   Save-List; Tell 'Checking for new maps' 0 $true '' $true
+  $script:rows = @($script:rows | Where-Object { $_.id -notlike 'official-*' })
   Open-Map
   Write-Host ''; Write-Host '  WuWa Map is open in your browser.' -ForegroundColor Green
   Write-Host '  This window downloads and updates the maps. You can minimise it.'; Write-Host '  It closes by itself when everything is up to date.'; Write-Host ''
@@ -284,8 +369,16 @@ try {
   }
   if (-not $chunks.Count) { $failed += ' The marker lists could not be found. The site may have changed.' }
 
+  # The newest region first, so it is there quickly. Trouble with it must not stop the rest.
+  $before = $script:rows
+  try { Add-Official } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $failed += " New regions from the official map: $($e.Message)."; Write-Host "  Official map: $($e.Message) (line $($_.InvocationInfo.ScriptLineNumber))" -ForegroundColor Yellow }
+  $official = @($script:rows | Where-Object { $_.id -like 'official-*' })
+  foreach ($d in [IO.Directory]::GetDirectories($data, 'official-*')) { $n = [IO.Path]::GetFileName($d); if (-not @($official | Where-Object { $_.id -eq $n }).Count -and (Read-Info $n)) { $script:rows += [pscustomobject]@{ id = $n } } }
+  try { Save-Icons } catch { $failed += ' Some icons could not be downloaded.' }
+
   # First every region well enough to track you, then the closest view of each.
   foreach ($pass in 1, 2) { foreach ($r in $script:rows) {
+    if ($r.id -like 'official-*') { continue }
     $dir = Join-Path $data $r.id; [void][IO.Directory]::CreateDirectory($dir)
     $fine = 2; while ($fine -lt $r.max -and $r.size / (256 * [math]::Pow(2, $fine)) -gt 1.7) { $fine++ }
     $coarse = 2; while ($coarse -lt $fine -and $r.size / (256 * [math]::Pow(2, $coarse)) -gt 3.4) { $coarse++ }
@@ -314,6 +407,7 @@ try {
       Write-Host "  $($r.name), close-up view"; [void](Save-Pictures $r $dir ($fine + 1) $top $false); Save-Info $r $dir $top @($info.blocks) $info.chunk
     }
   } }
+  try { Save-Icons } catch { $failed += ' Some icons could not be downloaded.' }
   Tell '' 100 $false $failed.Trim() $true
   Write-Host ''; Write-Host '  Everything is up to date.' -ForegroundColor Green; if ($failed) { Write-Host "  Note:$failed" -ForegroundColor Yellow }
   if (-not $env:WUWA_TEST_SITE) { Start-Sleep -Seconds 4 }
@@ -375,6 +469,7 @@ dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog
 #shot{display:block;width:100%;background:#05070b;border:1px solid var(--line);border-radius:4px;cursor:crosshair;touch-action:none}
 .prog{padding:6px 6px 10px}.prog div{height:6px;background:var(--raise);border-radius:3px;margin-top:5px;overflow:hidden}.prog i{display:block;height:100%;background:var(--gold)}
 .prog b{font-weight:400;float:right;color:var(--dim)}.pad{padding:6px}.pad p{margin:0 0 10px;color:var(--dim)}
+.dots{display:flex;flex-wrap:wrap;gap:8px}.dots button{width:34px;height:34px;padding:0;border-radius:50%;border:2px solid var(--line)}.dots button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:2px}.show{width:80px;height:80px;align-self:center;background:var(--raise);border-radius:6px}.own{display:flex;align-items:center;gap:10px;margin-top:6px}.own input{width:54px;height:32px;padding:2px;background:var(--raise);border:1px solid var(--line);border-radius:4px;cursor:pointer}
 .stack{display:flex;flex-direction:column;gap:6px}
 [hidden]{display:none!important}
 </style>
@@ -435,6 +530,12 @@ const mpp = (m, z) => m.size / (256 << z);
 async function tile(m, z, x, y) {
   const k = m.id + '/' + z + '/' + x + '/' + y; if (seen.has(k)) { const v = seen.get(k); seen.delete(k); seen.set(k, v); return v; }
   let s = m.pics[z + '/' + x + '/' + y], v = null;
+  if (m.flat) {
+    const e = z - m.coarse, n = 1 << e, b = (x >> e) + '-' + (y >> e); if (m.blocks.has(b)) {
+      const big = Object.values(await block(m, b))[0]; if (big) { const w = 1024 / n, i = await createImageBitmap(big, (x & n - 1) * w, (y & n - 1) * w, w, w, {resizeWidth: 256, resizeHeight: 256, resizeQuality: 'medium'}), c = new OffscreenCanvas(256, 256).getContext('2d', {willReadFrequently: true}); c.drawImage(i, 0, 0); i.close(); const d = c.getImageData(0, 0, 256, 256).data; v = new Uint8Array(256 * 256 * 3); for (let i = 0, j = 0; i < d.length; i += 4) { v[j++] = d[i]; v[j++] = d[i + 1]; v[j++] = d[i + 2]; } }
+    }
+    seen.set(k, v); if (seen.size > 260) seen.delete(seen.keys().next().value); return v;
+  }
   if (!s && z === m.fine && m.blocks.has((x >> 2) + '-' + (y >> 2))) s = (await block(m, (x >> 2) + '-' + (y >> 2)))[z + '/' + x + '/' + y];
   if (s) {
     const b = await createImageBitmap(s), c = new OffscreenCanvas(256, 256).getContext('2d', {willReadFrequently: true});
@@ -598,7 +699,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 7;
+const APP = 8;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -608,6 +709,7 @@ const GROUPS = [['travel', 'Travel'], ['chests', 'Chests'], ['collect', 'Collect
 const TICK = {chests: 1, collect: 1};
 let MAP = null, REG = [], types = [], markers = [];
 let got = new Set(load('wuwa-got', [])), pins = load('wuwa-pins', []), on = load('wuwa-on', null);
+let looksLike = Object.assign({arrow: '#6fd3a0'}, load('wuwa-look', {}));
 let opt = Object.assign({follow: true, guide: true, hide: false, auto: false}, load('wuwa-opt', {}));
 let group = 'chests', view = {x: 0, y: 0, s: 1}, dirty = true, popped = null;
 let me = null, heading = 0, seenAt = 0, near = null;
@@ -676,8 +778,17 @@ function groupOf(e, main) {
   if (/supply chest|tidal heritage/.test(t)) return 'chests';
   if (/casket|windchim|mutterfly|musicfly|blobfly|frostbug|viewpoint|treasure/.test(t)) return 'collect';
   if (/forgery|tacet field|hologram|simulation|overdash|anomaly|tower of/.test(t) || ty === '99' || ty === '9' || e.Cost === 4 || /IconRedMonster/i.test(pic)) return 'bosses';
+  if (e.Group) return e.Group;
   if (e.Monster || /IconMonsterHead/i.test(pic) || /^6[24]00/.test(ty) || /^(exile|fractsidus)/.test(t)) return 'enemies';
   return main ? 'quests' : 'materials';
+}
+/* Marker pictures, made small once so the map stays quick. */
+const pics = new Map();
+function picOf(e, d) { const n = String(e.UnlockMarkPic || ''); return /^[\w.-]+\.png$/.test(n) ? 'data/icons/' + n : e.Icon && d.icons ? d.icons + '/' + e.Icon : ''; }
+function picture(src) {
+  if (!src) return null; let p = pics.get(src); if (p) return p.c || null; pics.set(src, p = {});
+  const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), k = 96 / Math.max(i.naturalWidth, i.naturalHeight); c.width = c.height = 96; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.arc(48, 48, 54, 0, 7); x.clip(); x.drawImage(i, 48 - i.naturalWidth * k / 2, 48 - i.naturalHeight * k / 2, i.naturalWidth * k, i.naturalHeight * k); p.c = c; dirty = miniDirty = true; clearTimeout(picture.t); picture.t = setTimeout(refresh, 150); };
+  i.src = src; return null;
 }
 function colorOf(name) {
   const n = name.toLowerCase();
@@ -696,8 +807,22 @@ function pull(src, key) {
 }
 window.WUWA_MARKERS = (id, b64) => waiting['m' + id](b64);
 window.WUWA_LOOK = (id, part, pics) => waiting['l' + id + part](pics);
+const utf = b => new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0)));
+/* The official map is in Chinese. Names come from wuthering.gg by icon, or from this list. */
+const EN = {CS_01: 'Resonance Nexus', CS_02: 'Resonance Beacon', qzx_01: 'Supply Chest (Basic)', qzx_02: 'Supply Chest (Standard)', qzx_03: 'Supply Chest (Advanced)', qzx_04: 'Supply Chest (Premium)', sx: 'Sonance Casket', sx_lgn: 'Sonance Casket: Ragunna', sx_qq: 'Sonance Casket: Septimont', cx_01: 'Tidal Heritage (Green)', cx_02: 'Tidal Heritage (Purple)', cx_03: 'Tidal Heritage (Golden)', gjd: 'Viewpoint', xsd: 'Mutterfly', fsc: 'Frostbug', Play_12: 'Windchimer', FCRK: 'Cave Entrance', YMRK: 'Hidden Entrance', MT: 'Dock', cbd: 'Treasure Spot', GDLZT: 'Gondola Platform', hcjs: 'Boat Race', fyjs: 'Wing Race', 49: 'Race Challenge', 46: 'Hot Spring', Play_10: 'Tactical Hologram', Play_06: 'Tower of Adversity', Play_01: 'Simulation Training', IconMap_WYQ: 'Tacet Field', myjl: 'Nightmare Nest'};
+let picNames = {};
+function official(o) {
+  const all = JSON.parse(utf(o.position)), info = {}, more = []; const walk = l => (l || []).forEach(c => { if (c.tableName) info[c.id] = c; walk(c.children); }); try { walk(JSON.parse(utf(o.catalog))); } catch (e) {}
+  for (const t of all) {
+    const spots = (t.location || []).filter(l => l.countryId === o.country).map(l => [l.x * 100, l.y * 100]); if (!spots.length) continue;
+    const id = String(t.id).replace(/\u00b7/g, '_'), c = info[t.id] || {}, table = c.tableName || '',
+      group = /\u6536\u96c6/.test(table) ? 'collect' : /\u91c7\u96c6/.test(table) ? 'materials' : /\u654c\u4eba/.test(table) ? 'enemies' : /BOSS|\u5f3a\u654c|\u6311\u6218/.test(table) ? 'bosses' : 'quests', name = EN[id] || picNames[id] || 'New ' + {collect: 'collectible', materials: 'material', enemies: 'enemy', bosses: 'challenge', quests: 'place'}[group] + ' (' + id.replace(/[^\w-]/g, '') + ')';
+    more.push({MarkTitle: name, Key: id, Group: group, Icon: t.icon ? String(t.icon).replace(/^\/+/, '') : '', UnlockMarkPic: picNames[id] ? id + '.png' : '', Locations: spots});
+  }
+  return {main: [], more};
+}
 function build(d, b64) {
-  const src = new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0))), by = new Map(), ids = new Set(); let o = null; try { if (src) o = readData(src); } catch (e) { console.warn(d.id, e); }
+  const src = typeof b64 === 'string' ? utf(b64) : '', by = new Map(), ids = new Set(); let o = null; try { o = src ? readData(src) : typeof b64 === 'object' ? official(b64) : null; } catch (e) { console.warn(d.id, e); }
   const add = (e, main) => {
     const name = String(e.MarkTitle || '').trim(); if (!name) return;
     const pts = [], one = l => { if (l && isFinite(l[0]) && isFinite(l[1])) pts.push([+l[0], +l[1]]); };
@@ -705,9 +830,9 @@ function build(d, b64) {
     if (Array.isArray(e.Locations)) e.Locations.forEach(one);
     if (!pts.length) return;
     let t = by.get(name);
-    if (!t) by.set(name, t = {name, group: groupOf(e, main), color: colorOf(name), list: []});
+    if (!t) by.set(name, t = {name, group: groupOf(e, main), color: colorOf(name), list: [], pic: picOf(e, d)});
     for (const [rx, ry] of pts) {
-      const id = d.id + ':' + name + ':' + Math.round(rx / 100) + ':' + Math.round(ry / 100);
+      const id = d.id + ':' + (e.Key || name) + ':' + Math.round(rx / 100) + ':' + Math.round(ry / 100);
       if (ids.has(id)) continue; ids.add(id);
       t.list.push({id, type: t, x: d.startX + (rx - d.xOff) / 1e4, y: d.startY + (ry - d.yOff) / 1e4});
     }
@@ -716,9 +841,14 @@ function build(d, b64) {
   const ts = [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
   return ts;
 }
+async function learnNames() {
+  const r = REG.find(r => !r.flat); if (!r) return;
+  try { const o = readData(utf(await pull('data/' + r.id + '/markers.js?' + r.stamp, 'm' + r.id))); [...(o.main || []), ...(o.more || [])].forEach(e => { const n = String(e.UnlockMarkPic || '').replace(/\.png$/, ''); if (n && !picNames[n]) picNames[n] = String(e.MarkTitle); }); if (Object.keys(picNames).length) for (const q of REG) if (q.flat) delete sets[q.id]; } catch (e) {}
+}
 /* Shows a region. Pins and progress belong to the region they were made in. */
 async function go(id, at) {
   const d = REG.find(r => r.id === id); if (!d) return;
+  if (d.flat && !Object.keys(picNames).length) await learnNames();
   if (!sets[id]) sets[id] = build(d, await pull('data/' + id + '/markers.js?' + d.stamp, 'm' + id));
   if (popped) close();
   MAP = d; types = sets[id]; markers = types.flatMap(t => t.list); tiles.clear();
@@ -733,7 +863,11 @@ const starter = t => t.group === 'travel' || t.group === 'chests' || /casket/i.t
 let known = new Set(load('wuwa-known', []));
 
 /* ---------- Drawing ---------- */
-function glyph(c, g, x, y, r, color, done) {
+function glyph(c, g, x, y, r, color, done, pic) {
+  const p = picture(pic); if (p) {
+    c.globalAlpha = done ? .35 : 1; c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#1b2230'; c.fill(); c.lineWidth = Math.max(1.2, r * .13); c.strokeStyle = color; c.stroke();
+    const k = r * .86; c.drawImage(p, x - k, y - k, k * 2, k * 2); c.globalAlpha = 1; return;
+  }
   c.globalAlpha = done ? .35 : 1;
   c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#0c121c'; c.fill(); c.lineWidth = Math.max(1.2, r * .13); c.strokeStyle = color; c.stroke();
   c.fillStyle = color; c.beginPath(); const k = r * .52, P = (...a) => { a.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](x + q[0] * k, y + q[1] * k)); c.closePath(); };
@@ -754,6 +888,14 @@ function tile(z, x, y) {
   if (!t) { t = new Image(); t.onload = () => { t.good = true; dirty = miniDirty = true; }; t.src = 'data/' + MAP.id + '/tiles/' + k + '.png'; tiles.set(k, t); }
   return t.good ? t : null;
 }
+/* Large pictures: a small copy of each is kept, the full ones only near you. */
+const small = new Map(), big = new Map();
+function sheet(x, y, close) {
+  if (!MAP.blocks.includes(x + '-' + y)) return null; const k = MAP.id + '/' + x + '/' + y, b = big.get(k); let t = small.get(k);
+  if (b) { big.delete(k); big.set(k, b); if (close) return b; }
+  if (!t || close && !b && !t.busy) { if (!t) small.set(k, t = {}); if (!t.busy) { t.busy = true; const i = new Image(); i.onload = () => { t.busy = false; if (!t.c) { t.c = document.createElement('canvas'); t.c.width = t.c.height = 256; const g = t.c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, 256, 256); } if (close) { big.set(k, i); if (big.size > 16) big.delete(big.keys().next().value); } dirty = miniDirty = true; }; i.src = 'data/' + MAP.id + '/tiles/' + MAP.coarse + '/' + x + '/' + y + '.png'; } }
+  return t.c || null;
+}
 function shown() {
   return types.filter(t => on.has(t.name));
 }
@@ -764,14 +906,15 @@ function paint(c, w, h, v, small) {
   const u0 = v.x - w / 2 / v.s, u1 = v.x + w / 2 / v.s, w0 = v.y - h / 2 / v.s, w1 = v.y + h / 2 / v.s;
   const want = Math.max(MAP.minZoom, Math.min(MAP.maxZoom, Math.ceil(Math.log2(v.s * MAP.size / 256) - .3)));
   c.imageSmoothingEnabled = true;
-  for (let z = MAP.minZoom; z <= want; z++) {
+  if (MAP.flat) { const sp = 850; for (let tx = Math.max(0, Math.floor(u0 / sp)); tx <= Math.min((1 << MAP.coarse) - 1, u1 / sp); tx++) for (let ty = Math.max(0, Math.floor(w0 / sp)); ty <= Math.min((1 << MAP.coarse) - 1, w1 / sp); ty++) { const t = sheet(tx, ty, v.s * sp > 330); if (t) { const a = Math.floor(X(tx * sp)), b = Math.floor(Y(ty * sp)); c.drawImage(t, a, b, Math.ceil(X((tx + 1) * sp)) - a, Math.ceil(Y((ty + 1) * sp)) - b); } } }
+  else for (let z = MAP.minZoom; z <= want; z++) {
     if (z < want && z !== MAP.minZoom && z < want - 1) continue;
     const sp = MAP.size / (1 << z);
     for (let tx = Math.max(0, Math.floor(u0 / sp)); tx <= u1 / sp; tx++) for (let ty = Math.max(0, Math.floor(w0 / sp)); ty <= w1 / sp; ty++) {
       const t = tile(z, tx, ty); if (t) { const a = Math.floor(X(tx * sp)), b = Math.floor(Y(ty * sp)); c.drawImage(t, a, b, Math.ceil(X((tx + 1) * sp)) - a, Math.ceil(Y((ty + 1) * sp)) - b); }
     }
   }
-  const r = small ? 10 : Math.max(6, Math.min(13, 7 + v.s * 5)), hits = [], pad = r * 2 / v.s;
+  const r = small ? 13 : Math.max(7, Math.min(17, 9 + v.s * 6)), hits = [], pad = r * 2 / v.s;
   for (const t of shown()) for (const m of t.list) {
     if (m.x < u0 - pad || m.x > u1 + pad || m.y < w0 - pad || m.y > w1 + pad) continue;
     const done = got.has(m.id); if (done && opt.hide) continue;
@@ -779,14 +922,14 @@ function paint(c, w, h, v, small) {
   }
   hits.sort((a, b) => b.done - a.done || (a.m.type.group === 'travel') - (b.m.type.group === 'travel'));
   for (const q of hits) {
-    q.px = X(q.m.x); q.py = Y(q.m.y); glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.done);
+    q.px = X(q.m.x); q.py = Y(q.m.y); glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.done, q.m.type.pic);
   }
   for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y); if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, '#ff9f7a'); label(c, p.name, px, py + r + 13); hits.push({pin: p, px, py}); }
   if (me) {
     const a = X(me.x), b = Y(me.y), old = performance.now() - seenAt > 3000;
     if (opt.guide && near) { c.strokeStyle = '#ff2d2d'; c.lineWidth = 3; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(a, b); c.lineTo(X(near.x), Y(near.y)); c.stroke(); c.setLineDash([]); }
     c.save(); c.translate(a, b); c.rotate(heading); c.beginPath(); c.moveTo(15, 0); c.lineTo(-10, 10); c.lineTo(-5, 0); c.lineTo(-10, -10); c.closePath();
-    c.fillStyle = old ? '#8b96a5' : '#6fd3a0'; c.strokeStyle = '#06120c'; c.lineWidth = 3; c.stroke(); c.fill(); c.restore();
+    c.fillStyle = old ? '#8b96a5' : looksLike.arrow; c.strokeStyle = '#06120c'; c.lineWidth = 3; c.stroke(); c.fill(); c.restore();
   }
   return hits;
 }
@@ -804,7 +947,7 @@ function zoomAt(f, px, py) {
   view.x += (px - w) / view.s - (px - w) / s; view.y += (py - h) / view.s - (py - h) / s; view.s = s; dirty = true;
 }
 function home() {
-  const ms = markers.filter(m => m.type.group === 'travel' || m.type.group === 'chests'), a = ms.length ? ms : markers;
+  const ms = markers.filter(m => m.type.group === 'travel' || m.type.group === 'chests'), a = MAP.flat ? MAP.blocks.map(b => b.split('-').map(n => (+n + .5) * 850)).map(([x, y]) => ({x, y})) : ms.length ? ms : markers;
   if (!a.length) { view = {x: MAP.size / 2, y: MAP.size / 2, s: minS()}; dirty = true; return; }
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const m of a) { x0 = Math.min(x0, m.x); x1 = Math.max(x1, m.x); y0 = Math.min(y0, m.y); y1 = Math.max(y1, m.y); }
   const left = 430; view.s = Math.max(minS(), Math.min((innerWidth - left - 60) / (x1 - x0 + 1), (innerHeight - 140) / (y1 - y0 + 1), 4));
@@ -860,7 +1003,7 @@ function place() {
 function tick(m, only) { if (got.has(m.id)) { if (only) return; got.delete(m.id); } else got.add(m.id); save('wuwa-got', [...got]); nearest(); refresh(); }
 
 /* ---------- Panels ---------- */
-function icon(t) { const c = document.createElement('canvas'); c.width = c.height = 52; glyph(c.getContext('2d'), t.group, 26, 26, 22, t.color); return c; }
+function icon(t) { const c = document.createElement('canvas'); c.width = c.height = 52; glyph(c.getContext('2d'), t.group, 26, 26, 24, t.color, false, t.pic); return c; }
 const doneIn = t => t.list.reduce((n, m) => n + got.has(m.id), 0);
 function saveOn() { save('wuwa-on', [...on]); nearest(); refresh(); }
 function row(t) {
@@ -871,19 +1014,25 @@ function row(t) {
 function refresh() {
   dirty = miniDirty = true;
   const rail = $('rail'); rail.replaceChildren();
-  for (const [id, name] of [...GROUPS, null, ['pins', 'Pins'], ['progress', 'Progress']].map(g => g || ['', ''])) {
+  for (const [id, name] of [...GROUPS, null, ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']].map(g => g || ['', ''])) {
     if (!id) { rail.append(document.createElement('hr')); continue; }
     if (GROUPS.some(g => g[0] === id) && !types.some(t => t.group === id)) continue;
     const b = el('button', name, () => { group = group === id ? '' : id; refresh(); }); b.setAttribute('aria-pressed', group === id); rail.append(b);
   }
   $('panel').hidden = !group; if (!group) return;
   const list = $('list'), top = list.scrollTop, ts = types.filter(t => t.group === group); list.replaceChildren();
-  $('ptitle').textContent = [...GROUPS, ['pins', 'Pins'], ['progress', 'Progress']].find(g => g[0] === group)[1];
+  $('ptitle').textContent = [...GROUPS, ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']].find(g => g[0] === group)[1];
   $('pall').hidden = $('pnone').hidden = !ts.length;
   if (ts.length) ts.forEach(t => list.append(row(t)));
   else if (group === 'pins') {
     const d = el('div', undefined, null, 'pad stack'), mine = pins.filter(p => (p.r || 'huanglong') === MAP.id); d.append(el('p', mine.length ? 'Click a pin to go to it.' : 'Right-click the map to drop a pin.'));
     mine.forEach(p => d.append(el('button', p.name, () => { if (me) setOpt('follow', false); view.x = p.x; view.y = p.y; view.s = Math.max(view.s, 2); open({pin: p}); }))); list.append(d);
+  } else if (group === 'look') {
+    const d = el('div', undefined, null, 'pad stack'), pick = el('input'), dots = el('div', undefined, null, 'dots'), set = v => { looksLike.arrow = v; save('wuwa-look', looksLike); refresh(); };
+    const show = document.createElement('canvas'); show.width = 120; show.height = 120; show.className = 'show'; const g = show.getContext('2d'); g.translate(60, 60); g.rotate(-Math.PI / 2); g.scale(2.4, 2.4); g.beginPath(); g.moveTo(15, 0); g.lineTo(-10, 10); g.lineTo(-5, 0); g.lineTo(-10, -10); g.closePath(); g.fillStyle = looksLike.arrow; g.strokeStyle = '#06120c'; g.lineWidth = 3; g.stroke(); g.fill();
+    for (const [n, v] of [['Green', '#6fd3a0'], ['Red', '#ff4d4d'], ['Orange', '#ff9a3c'], ['Yellow', '#ffe14d'], ['Cyan', '#4de1ff'], ['Blue', '#5a8dff'], ['Purple', '#b884ff'], ['Pink', '#ff7ac8'], ['White', '#ffffff']]) { const b = el('button', undefined, () => set(v)); b.style.background = v; b.title = n; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', looksLike.arrow === v); dots.append(b); }
+    pick.type = 'color'; pick.value = looksLike.arrow; pick.setAttribute('aria-label', 'Any color'); pick.oninput = () => { looksLike.arrow = pick.value; save('wuwa-look', looksLike); dirty = miniDirty = true; }; pick.onchange = () => set(pick.value);
+    const own = el('label', 'Any color ', null, 'own'); own.append(pick); d.append(el('p', 'Color of your arrow on the map and in the miniplayer.'), show, dots, own); list.append(d);
   } else {
     for (const t of types.filter(t => TICK[t.group])) { const n = doneIn(t), d = el('div', undefined, null, 'prog'); const bar = el('div'), i = el('i'); i.style.width = 100 * n / t.list.length + '%'; bar.append(i); d.append(el('b', n + '/' + t.list.length), el('span', t.name), bar); list.append(d); }
     const d = el('div', undefined, null, 'pad stack');
@@ -929,8 +1078,8 @@ const looks = {};
 const finder = new Worker(URL.createObjectURL(new Blob([$('finder').textContent], {type: 'text/javascript'})));
 /* Gives the finder the pictures of a region the first time it is needed. */
 function feed(id) {
-  const d = REG.find(r => r.id === id);
-  return looks[id] = looks[id] || pull('data/' + id + '/look/c.js?' + d.stamp, 'l' + id + 'c').then(pics => { finder.postMessage({do: 'map', id, size: d.size, coarse: d.coarse, fine: d.fine, blocks: d.blocks, pics}); }).catch(e => { delete looks[id]; throw e; });
+  const d = REG.find(r => r.id === id), give = pics => { finder.postMessage({do: 'map', id, size: d.size, coarse: d.coarse, fine: d.fine, flat: !!d.flat, blocks: d.blocks, pics}); };
+  return looks[id] = looks[id] || (d.flat ? Promise.resolve(give({})) : pull('data/' + id + '/look/c.js?' + d.stamp, 'l' + id + 'c').then(give)).catch(e => { delete looks[id]; throw e; });
 }
 /* Gets every region ready in the background, so the first search is quick. */
 let ready = new Set(), prepping = false;
@@ -1132,7 +1281,7 @@ async function regions() {
   for (const d of changed) { if (before.some(b => b.id === d.id)) { delete sets[d.id]; delete looks[d.id]; } ready.delete(d.id); }
   w.replaceChildren(); REG.forEach(r => { const o = el('option', r.name); o.value = r.id; w.append(o); }); w.hidden = !REG.length;
   if (!MAP) { if (REG.length) { const want = load('wuwa-region', ''); await go(REG.some(r => r.id === want) ? want : REG[0].id); if (!stream) say('Ready. Start tracking to see yourself on the map.'); } }
-  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { sets[d.id] = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); nearest(); refresh(); } w.value = MAP.id; }
+  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { if (d.flat) await learnNames(); sets[d.id] = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); nearest(); refresh(); } w.value = MAP.id; }
   prepare();
 }
 let stampSeen = '';
