@@ -4,7 +4,7 @@ set "WUWA_SELF=%~f0"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$t = [IO.File]::ReadAllText($env:WUWA_SELF); $i = $t.IndexOf('#===' + 'APP'); $j = $t.IndexOf('#===' + 'PAGE'); & ([scriptblock]::Create($t.Substring($i, $j - $i)))"
 if errorlevel 1 pause
 exit /b
-#===APP 6
+#===APP 7
 # WuWa Map. Double-click the file to run it. It opens the map, then downloads and refreshes the maps from wuthering.gg.
 # It keeps everything in one folder: %LOCALAPPDATA%\WuWa Map. It never touches the game.
 $ErrorActionPreference = 'Stop'
@@ -598,7 +598,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 6;
+const APP = 7;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -725,7 +725,7 @@ async function go(id, at) {
   if (!on) on = new Set(types.filter(starter).map(t => t.name));
   else for (const t of types) if (!known.has(t.name) && starter(t)) on.add(t.name);
   types.forEach(t => known.add(t.name)); save('wuwa-known', [...known]); save('wuwa-on', [...on]);
-  $('where').value = id; save('wuwa-region', id); me = near = null;
+  $('where').value = id; save('wuwa-region', id); me = near = null; panned = false;
   if (at) arrive(at); else home();
   refresh();
 }
@@ -784,7 +784,7 @@ function paint(c, w, h, v, small) {
   for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y); if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, '#ff9f7a'); label(c, p.name, px, py + r + 13); hits.push({pin: p, px, py}); }
   if (me) {
     const a = X(me.x), b = Y(me.y), old = performance.now() - seenAt > 3000;
-    if (opt.guide && near) { c.strokeStyle = near.type.color; c.lineWidth = 2; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(a, b); c.lineTo(X(near.x), Y(near.y)); c.stroke(); c.setLineDash([]); }
+    if (opt.guide && near) { c.strokeStyle = '#ff2d2d'; c.lineWidth = 3; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(a, b); c.lineTo(X(near.x), Y(near.y)); c.stroke(); c.setLineDash([]); }
     c.save(); c.translate(a, b); c.rotate(heading); c.beginPath(); c.moveTo(15, 0); c.lineTo(-10, 10); c.lineTo(-5, 0); c.lineTo(-10, -10); c.closePath();
     c.fillStyle = old ? '#8b96a5' : '#6fd3a0'; c.strokeStyle = '#06120c'; c.lineWidth = 3; c.stroke(); c.fill(); c.restore();
   }
@@ -817,7 +817,7 @@ map.onpointermove = e => {
   if (fingers.size === 2) { const [a, b] = [...fingers.values()], d0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); fingers.set(e.pointerId, e); const [p, q] = [...fingers.values()]; zoomAt(Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) / d0, (p.clientX + q.clientX) / 2, (p.clientY + q.clientY) / 2); pd = null; return; }
   if (!pd) return; const dx = e.clientX - pd.x, dy = e.clientY - pd.y;
   if (!pd.moved && Math.hypot(dx, dy) < 5) return;
-  if (!pd.moved) { pd.moved = true; map.classList.add('drag'); if (opt.follow && me) setOpt('follow', false); }
+  if (!pd.moved) { pd.moved = panned = true; map.classList.add('drag'); if (opt.follow && me) setOpt('follow', false); }
   view.x = pd.vx - dx / view.s; view.y = pd.vy - dy / view.s; dirty = true;
 };
 map.onpointerup = map.onpointercancel = e => {
@@ -922,7 +922,7 @@ function restore() {
 /* ---------- Tracking: find the minimap's picture on the big map ---------- */
 const video = document.createElement('video'); video.muted = true; video.playsInline = true;
 const crop = document.createElement('canvas'), cctx = crop.getContext('2d', {willReadFrequently: true}); crop.width = crop.height = 128;
-let stream = null, ring = load('wuwa-ring', null), dia = 0, mode = 'off', busy = false, turn = 0, ticks = 0, lostAt = 0, tries = 0, speed = {x: 0, y: 0}, lastScore = 0, log = [], maybe = null, foundAt = 0, nearId = null, nearSince = 0, order = [], pool = [], usual = 0, arrowSeen = false, waitFrom = 0, hidden = false, seekAt = 0, goneAt = 0, steady = 0, peekAt = 0, lastSpot = null, skip = [], lastSave = 0;
+let stream = null, ring = load('wuwa-ring', null), dia = 0, mode = 'off', busy = false, turn = 0, ticks = 0, lostAt = 0, tries = 0, speed = {x: 0, y: 0}, lastScore = 0, log = [], maybe = null, foundAt = 0, nearId = null, nearSince = 0, order = [], pool = [], usual = 0, arrowSeen = false, waitFrom = 0, hidden = false, seekAt = 0, goneAt = 0, steady = 0, peekAt = 0, lastSpot = null, soon = [], panned = false, skip = [], lastSave = 0;
 if (on) on = new Set(on);
 if (ring && !ring.hand) ring = null;
 const looks = {};
@@ -949,11 +949,13 @@ $('track').onclick = async () => {
 /* Nothing else to press: this waits for the minimap to show up, then finds you. Your last spot is tried first. */
 function begin() {
   arrowSeen = hidden = false; waitFrom = performance.now(); seekAt = foundAt = goneAt = 0; dia = 0; if (ring && !ring.hand) ring = null; skip = [];
-  const l = load('wuwa-last', null); look(); lastSpot = l && REG.some(r => r.id === l.id) ? {x: l.x, y: l.y, id: l.id, last: true} : null; if (lastSpot) { spot = lastSpot; mode = 'near'; }
+  const l = load('wuwa-last', null); look(); lastSpot = l && REG.some(r => r.id === l.id) ? {x: l.x, y: l.y, id: l.id, last: true} : null; 
+  /* The region that is open comes first: your last spot in it, the place you moved the map to, then all of it. */
+  if (lastSpot && lastSpot.id === MAP.id) soon.push(lastSpot); if (panned) soon.push({x: view.x, y: view.y, id: MAP.id, last: true});
   say('Looking for your minimap\u2026');
 }
 function stopTrack() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); say('Tracking stopped.'); }
-function look() { mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + MAP.name + ' map\u2026'); }
+function look() { soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + MAP.name + ' map\u2026'); }
 /* The regions you were in lately are searched first. */
 function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; }
 /* Where the game draws its minimap. Sizes follow a 1920 by 1080 screen. */
@@ -992,7 +994,8 @@ async function send() {
   if (busy || !stream || !video.videoWidth || $('boxdlg').open || !MAP || mode === 'off') return;
   const now = performance.now();
   /* Between full searches it keeps an eye on where you were last seen, for when you leave a cave, a building or open water. */
-  if (mode === 'find' && now < foundAt) { if (!lastSpot || now < peekAt) return; peekAt = now + 1000; spot = lastSpot; mode = 'near'; }
+  if (mode === 'find' && soon.length) { spot = soon.shift(); mode = 'near'; }
+  else if (mode === 'find' && now < foundAt) { if (!lastSpot || now < peekAt) return; peekAt = now + 1000; spot = lastSpot; mode = 'near'; }
   const hand = ring && ring.hand; let pic = ring && snap(), ok = pic && arrow(pic, hand ? 0 : 9);
   if (!ok && !hand && now >= seekAt) {
     seekAt = now + 400; let c = spotMinimap();
@@ -1038,7 +1041,7 @@ finder.onmessage = e => {
   const sure = ring && (ring.std || ring.hand); /* a minimap found by its arrow alone has to match well */
   if (near ? r.s >= (sure ? .48 : .6) : r.s >= .65 && r.s - r.next > .15) return lock(r);
   if (!near) {
-    pool.push(r); order.shift(); if (order.length) return;
+    pool.push(r); order.shift(); if (!tries && r.id === MAP.id && lastSpot && lastSpot.id !== MAP.id) soon.push(lastSpot); if (order.length) return;
     /* No region matched strongly, so try the best of them all. */
     const rank = r => r.s + Math.min(.15, r.s - r.next); pool.sort((a, b) => rank(b) - rank(a)); const w = pool[0], same = maybe && maybe.id === w.id && Math.hypot(maybe.x - w.x, maybe.y - w.y) < 50; maybe = w;
     if (w.s >= .55 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .1 || w.s >= .5 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .12 && same) { spot = {x: w.x, y: w.y, id: w.id, dia: w.dia}; mode = 'near'; return; }
@@ -1048,7 +1051,7 @@ finder.onmessage = e => {
   say(tries > 1 ? (news.busy ? 'Not in the maps downloaded so far. More are on the way.' : 'Not found yet, still trying. Caves, buildings and open water may not match until you leave them.') : 'Still looking\u2026');
 };
 function lock(r) {
-  lastSpot = {x: r.x, y: r.y, id: r.id, last: true};
+  lastSpot = {x: r.x, y: r.y, id: r.id, last: true}; panned = false;
   maybe = null; dia = r.dia; usual = r.s; save('wuwa-recent', [r.id, ...load('wuwa-recent', []).filter(i => i !== r.id)].slice(0, 6)); lostAt = 0; const said = () => say('Tracking you on ' + MAP.name + '.', 'ok');
   if (r.id === MAP.id) { mode = 'track'; arrive(r); return said(); }
   mode = 'off'; const t = turn; go(r.id, r).then(() => { if (t === turn) { mode = 'track'; said(); } }).catch(x => say(x.message, 'bad'));
