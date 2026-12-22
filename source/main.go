@@ -26,7 +26,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 9
+const app = 10
 
 //go:embed page.html
 var page string
@@ -697,6 +697,40 @@ func saveLook(r *region) ([]string, error) {
 }
 
 var marksRe, picRe = regexp.MustCompile(`","([A-Za-z0-9+/=]*)"\)`), regexp.MustCompile(`UnlockMarkPic["']?\s*:\s*["']([A-Za-z0-9_.-]+\.png)["']`)
+var iconRe = regexp.MustCompile(`^[A-Za-z0-9_./-]+\.(png|webp|jpg)$`)
+
+// The pictures of the marker types that a region from the official map really has.
+func officialIcons(r *region) (out []string) {
+	f := strings.Split(r.ID, "-")
+	b, err := os.ReadFile(filepath.Join(r.dir(), "position.json"))
+	if err != nil || len(f) != 3 {
+		return
+	}
+	var types []struct {
+		Icon  string `json:"icon"`
+		Spots []struct {
+			Country num `json:"countryId"`
+		} `json:"location"`
+	}
+	if json.Unmarshal(b, &types) != nil {
+		note("  The official marker list could not be read for its icons.")
+		return
+	}
+	for _, t := range types {
+		p := strings.TrimLeft(t.Icon, "/")
+		if !iconRe.MatchString(p) || strings.Contains(p, "..") {
+			continue
+		}
+		for _, s := range t.Spots {
+			if s.Country.String() == f[1] {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return
+}
+
 var mapIcon = regexp.MustCompile(`^SP_Icon(Monster|RedMonster|Map)`)
 
 // The marker icons from wuthering.gg.
@@ -713,6 +747,13 @@ func saveIcons() error {
 		return job{key: n, url: base + "/images/" + w + "/" + n, file: filepath.Join(dir, n)}
 	}
 	for _, r := range rows {
+		// The official map names its own pictures. The page finds them with _ in place of /.
+		for _, p := range officialIcons(r) {
+			if n := strings.ReplaceAll(p, "/", "_"); !seen[n] && !no[n] {
+				seen[n] = true
+				list = append(list, job{key: n, url: kuroStatic + "/" + p, file: filepath.Join(dir, n)})
+			}
+		}
 		b, _ := os.ReadFile(filepath.Join(r.dir(), "markers.js"))
 		m := marksRe.FindSubmatch(b)
 		if m == nil {
@@ -732,7 +773,11 @@ func saveIcons() error {
 	}
 	again := []job{}
 	for _, j := range miss {
-		again = append(again, place(j.key, true))
+		if strings.HasPrefix(j.url, kuroStatic) && !strings.HasPrefix(j.url, base+"/images/") {
+			add(noFile, j.key)
+		} else {
+			again = append(again, place(j.key, true))
+		}
 	}
 	miss, _, err = saveFiles(again, "Downloading icons", false)
 	for _, j := range miss {

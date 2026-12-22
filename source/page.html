@@ -278,7 +278,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 9;
+const APP = 10;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -362,11 +362,13 @@ function groupOf(e, main) {
   return main ? 'quests' : 'materials';
 }
 /* Marker pictures, made small once so the map stays quick. */
-const pics = new Map();
-function picOf(e, d) { const n = String(e.UnlockMarkPic || ''); return /^[\w.-]+\.png$/.test(n) ? 'data/icons/' + n : e.Icon && d.icons ? d.icons + '/' + e.Icon : ''; }
+const pics = new Map(), misses = new Map();
+function picOf(e, d) { const n = String(e.UnlockMarkPic || ''); return /^[\w.-]+\.png$/.test(n) ? 'data/icons/' + n : e.Icon && /^[\w./-]+$/.test(e.Icon) ? 'data/icons/' + e.Icon.replace(/\//g, '_') : ''; }
 function picture(src) {
   if (!src) return null; let p = pics.get(src); if (p) return p.c || null; pics.set(src, p = {});
   const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), k = 96 / Math.max(i.naturalWidth, i.naturalHeight); c.width = c.height = 96; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.arc(48, 48, 54, 0, 7); x.clip(); x.drawImage(i, 48 - i.naturalWidth * k / 2, 48 - i.naturalHeight * k / 2, i.naturalWidth * k, i.naturalHeight * k); p.c = c; dirty = miniDirty = true; clearTimeout(picture.t); picture.t = setTimeout(refresh, 150); };
+  /* Not downloaded yet: look again in a while. */
+  i.onerror = () => { const n = (misses.get(src) || 0) + 1; misses.set(src, n); if (n < 60) setTimeout(() => { pics.delete(src); dirty = miniDirty = true; }, n < 20 ? 6000 : 60000); };
   i.src = src; return null;
 }
 function colorOf(name) {
@@ -442,13 +444,21 @@ const starter = t => t.group === 'travel' || t.group === 'chests' || /casket/i.t
 let known = new Set(load('wuwa-known', []));
 
 /* ---------- Drawing ---------- */
-function glyph(c, g, x, y, r, color, done, pic) {
-  const p = picture(pic); if (p) {
-    c.globalAlpha = done ? .35 : 1; c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#1b2230'; c.fill(); c.lineWidth = Math.max(1.2, r * .13); c.strokeStyle = color; c.stroke();
-    const k = r * .86; c.drawImage(p, x - k, y - k, k * 2, k * 2); c.globalAlpha = 1; return;
-  }
-  c.globalAlpha = done ? .35 : 1;
-  c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#0c121c'; c.fill(); c.lineWidth = Math.max(1.2, r * .13); c.strokeStyle = color; c.stroke();
+/* What a marker sits on: a grey disc with a light rim and a small pointer, or a grey tile in the lists. Drawn once and kept. */
+const badges = {};
+function badge(pic, square) {
+  const k = pic + '|' + square; if (badges[k]) return badges[k];
+  const b = badges[k] = document.createElement('canvas'), c = b.getContext('2d'), g = c.createLinearGradient(0, 34, 0, 158); b.width = b.height = 192;
+  if (pic) { g.addColorStop(0, '#4b4c4e'); g.addColorStop(1, '#8b8982'); } else { g.addColorStop(0, '#141c28'); g.addColorStop(1, '#26334a'); }
+  c.fillStyle = g; c.beginPath(); if (square) { c.roundRect(32, 32, 128, 128, 20); c.fill(); return b; }
+  c.arc(96, 96, 64, 0, 7); c.fill(); c.lineWidth = 14; c.strokeStyle = '#1b2735'; c.stroke(); c.lineWidth = 9; c.strokeStyle = '#c3cacb'; c.beginPath(); c.arc(96, 96, 61, 0, 7); c.stroke();
+  c.beginPath(); c.moveTo(80, 172); c.lineTo(112, 172); c.lineTo(96, 188); c.closePath(); c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = '#1b2735'; c.stroke(); c.fillStyle = '#e3e8ea'; c.fill(); return b;
+}
+/* The pointer marks the exact spot, so the disc sits this much above it. */
+const LIFT = 92 / 64;
+function glyph(c, g, x, y, r, color, done, pic, square) {
+  const p = picture(pic), b = badge(!!p, square), z = r * 96 / 64; c.globalAlpha = done ? .35 : 1; c.drawImage(b, x - z, y - z, z * 2, z * 2);
+  if (p) { const k = r * (square ? .86 : .8); c.drawImage(p, x - k, y - k, k * 2, k * 2); c.globalAlpha = 1; return; }
   c.fillStyle = color; c.beginPath(); const k = r * .52, P = (...a) => { a.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](x + q[0] * k, y + q[1] * k)); c.closePath(); };
   if (g === 'travel') P([0, -1.25], [.7, 0], [0, 1.25], [-.7, 0]);
   else if (g === 'chests') { c.rect(x - k, y - k * .75, k * 2, k * .6); c.rect(x - k, y, k * 2, k * .8); }
@@ -493,20 +503,20 @@ function paint(c, w, h, v, small) {
       const t = tile(z, tx, ty); if (t) { const a = Math.floor(X(tx * sp)), b = Math.floor(Y(ty * sp)); c.drawImage(t, a, b, Math.ceil(X((tx + 1) * sp)) - a, Math.ceil(Y((ty + 1) * sp)) - b); }
     }
   }
-  const r = small ? 13 : Math.max(7, Math.min(17, 9 + v.s * 6)), hits = [], pad = r * 2 / v.s;
+  const r = small ? 13 : Math.max(8, Math.min(16, 9 + v.s * 6)), hits = [], pad = r * 3 / v.s;
   for (const t of shown()) for (const m of t.list) {
     if (m.x < u0 - pad || m.x > u1 + pad || m.y < w0 - pad || m.y > w1 + pad) continue;
     const done = got.has(m.id); if (done && opt.hide) continue;
     hits.push({m, done});
   }
+  if (me && opt.guide && near) { c.strokeStyle = '#ff2d2d'; c.lineWidth = 3; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(X(me.x), Y(me.y)); c.lineTo(X(near.x), Y(near.y)); c.stroke(); c.setLineDash([]); }
   hits.sort((a, b) => b.done - a.done || (a.m.type.group === 'travel') - (b.m.type.group === 'travel'));
   for (const q of hits) {
-    q.px = X(q.m.x); q.py = Y(q.m.y); glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.done, q.m.type.pic);
+    q.px = X(q.m.x); q.py = Y(q.m.y) - r * LIFT; glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.done, q.m.type.pic);
   }
-  for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y); if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, '#ff9f7a'); label(c, p.name, px, py + r + 13); hits.push({pin: p, px, py}); }
+  for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y) - r * LIFT; if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, '#ff9f7a'); label(c, p.name, px, py + r * LIFT + 14); hits.push({pin: p, px, py}); }
   if (me) {
     const a = X(me.x), b = Y(me.y), old = performance.now() - seenAt > 3000;
-    if (opt.guide && near) { c.strokeStyle = '#ff2d2d'; c.lineWidth = 3; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(a, b); c.lineTo(X(near.x), Y(near.y)); c.stroke(); c.setLineDash([]); }
     c.save(); c.translate(a, b); c.rotate(heading); c.beginPath(); c.moveTo(15, 0); c.lineTo(-10, 10); c.lineTo(-5, 0); c.lineTo(-10, -10); c.closePath();
     c.fillStyle = old ? '#8b96a5' : looksLike.arrow; c.strokeStyle = '#06120c'; c.lineWidth = 3; c.stroke(); c.fill(); c.restore();
   }
@@ -582,7 +592,7 @@ function place() {
 function tick(m, only) { if (got.has(m.id)) { if (only) return; got.delete(m.id); } else got.add(m.id); save('wuwa-got', [...got]); nearest(); refresh(); }
 
 /* ---------- Panels ---------- */
-function icon(t) { const c = document.createElement('canvas'); c.width = c.height = 52; glyph(c.getContext('2d'), t.group, 26, 26, 24, t.color, false, t.pic); return c; }
+function icon(t) { const c = document.createElement('canvas'); c.width = c.height = 52; glyph(c.getContext('2d'), t.group, 26, 26, 25, t.color, false, t.pic, true); return c; }
 const doneIn = t => t.list.reduce((n, m) => n + got.has(m.id), 0);
 function saveOn() { save('wuwa-on', [...on]); nearest(); refresh(); }
 function row(t) {
