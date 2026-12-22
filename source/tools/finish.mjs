@@ -1,0 +1,8 @@
+// Adds the icon, the version and the Windows manifest to the built program: node finish.mjs in.exe out.exe icon.ico version
+import * as R from 'resedit'; import fs from 'fs';
+const [, , src, out, ico, v] = process.argv, exe = R.NtExecutable.from(fs.readFileSync(src)), res = R.NtExecutableResource.from(exe);
+R.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, R.Data.IconFile.from(fs.readFileSync(ico)).icons.map(i => i.data));
+const vi = R.Resource.VersionInfo.createEmpty(); vi.setFileVersion(+v, 0, 0, 0, 1033); vi.setProductVersion(+v, 0, 0, 0, 1033);
+vi.setStringValues({lang: 1033, codepage: 1200}, {FileDescription: 'WuWa Map', ProductName: 'WuWa Map', OriginalFilename: 'WuWa Map.exe', FileVersion: v + '.0', ProductVersion: v + '.0'}); vi.outputToResourceEntries(res.entries);
+const m = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo><compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware></windowsSettings></application></assembly>`;
+res.entries.push({type: 24, id: 1, lang: 1033, codepage: 1200, bin: new TextEncoder().encode(m).buffer}); res.outputResource(exe); fs.writeFileSync(out, Buffer.from(exe.generate()));

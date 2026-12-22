@@ -1,1 +1,3 @@
 *.bat -text
+*.exe binary
+version.txt -text
