@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 18
+const app = 20
 
 //go:embed page.html
 var page string
@@ -99,6 +99,7 @@ func main() {
 	myIcons()
 	collectDownloads()
 	showBackups()
+	knownFloors()
 	known()
 	official := []*region{}
 	for _, id := range officialDirs() {
@@ -213,15 +214,16 @@ func put(path string, b []byte) (err error) {
 }
 
 type note1 struct {
-	App   int       `json:"app"`
-	Busy  bool      `json:"busy"`
-	Pct   int       `json:"pct"`
-	At    int64     `json:"at"`
-	Stamp string    `json:"stamp"`
-	Text  string    `json:"text"`
-	Error string    `json:"error"`
-	Keeps string    `json:"keeps"`
-	Door  *doorNote `json:"door,omitempty"`
+	App    int       `json:"app"`
+	Busy   bool      `json:"busy"`
+	Pct    int       `json:"pct"`
+	At     int64     `json:"at"`
+	Stamp  string    `json:"stamp"`
+	Text   string    `json:"text"`
+	Error  string    `json:"error"`
+	Keeps  string    `json:"keeps"`
+	Floors string    `json:"floors"`
+	Door   *doorNote `json:"door,omitempty"`
 }
 
 // Leaves a note for the page about how far the download is.
@@ -230,7 +232,7 @@ func tell(text string, pct int, busy bool, bad string, now bool) {
 		return
 	}
 	lastTell = time.Now()
-	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad, keeps, door})
+	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad, keeps, floorsAt, door})
 	put(filepath.Join(data, "status.js"), []byte("WUWA_STATUS("+string(b)+");"))
 }
 
@@ -864,6 +866,7 @@ func addOfficial() error {
 		return errors.New("the official map did not give its version")
 	}
 	v := string(m[1])
+	kuroVer = v
 	t, err := getText(kuroStatic + "/mcmap/country/" + v + "/country.json")
 	if err != nil {
 		return err
@@ -878,6 +881,13 @@ func addOfficial() error {
 	type place struct{ country, state string }
 	at, order, states := map[place][][2]int{}, []place{}, map[string]int{}
 	for _, c := range countries {
+		for _, area := range c.Areas {
+			for _, s := range append([]spot{area}, area.Children...) {
+				if s.State.ok {
+					kuroStates[s.State.String()] = true
+				}
+			}
+		}
 		if kuroSeen[c.ID.String()] || !c.ID.ok {
 			continue
 		}
@@ -1092,6 +1102,12 @@ func download() error {
 				failed += " " + r.Name + " could not be downloaded."
 			} else if err != nil {
 				return err
+			}
+		}
+		if pass == 1 {
+			if err := saveFloors(); err != nil {
+				note("  Underground floors: %v", err)
+				failed += " The underground floors could not be downloaded completely."
 			}
 		}
 	}
