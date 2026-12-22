@@ -115,7 +115,8 @@ let latest = -1; const asked = new Map();
 onmessage = async e => {
   const q = e.data; if (q.n !== undefined) latest = q.n;
   try {
-    if (q.do === 'map') { for (const k of seen.keys()) if (k.startsWith(q.id + '/')) seen.delete(k); for (const k of asked.keys()) if (k.startsWith(q.id + '/')) asked.delete(k); const pics = {}; for (const k in q.pics) pics[k] = pack(q.pics[k]); maps[q.id] = {...q, pics, blocks: new Set(q.blocks)}; return; }
+    if (q.do === 'map') { for (const l of [seen, asked]) for (const k of l.keys()) if (k.startsWith(q.id + '/') || k.startsWith(q.id + '@')) l.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; const pics = {}; for (const k in q.pics) pics[k] = pack(q.pics[k]); maps[q.id] = {...q, pics, blocks: new Set(q.blocks)}; return; }
+    if (q.do === 'caves') { const m = maps[q.id]; if (!m) return; m.caves = q.caves; for (const k of asked.keys()) if (k.startsWith(q.id + '/cave:')) asked.delete(k); for (const k of seen.keys()) if (k.startsWith(q.id + '@')) seen.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; return; }
     if (q.do === 'block') { const a = asked.get(q.id + '/' + q.b); if (a) a.ok(q.pics); return; }
     if (q.do === 'prep') { await overview(maps[q.id]); postMessage({done: 'prep', id: q.id}); return; }
     const t0 = performance.now(); let r;
@@ -133,7 +134,20 @@ function block(m, b) {
 }
 const mpp = (m, z) => m.size / (256 << z);
 
+/* In a cave the minimap shows the surface with the open floor drawn over it. So each floor is a map of its own, made of the two. */
+function onFloor(m, key) { const k = m.id + '@' + key; return maps[k] = maps[k] || {...m, id: k, base: m, small: null, floor: (m.caves || []).find(f => f.key === key)}; }
+const drawn = new Map();
+async function picture(b) { let i = drawn.get(b); if (i) return i; i = createImageBitmap(b); drawn.set(b, i); if (drawn.size > 12) { const k = drawn.keys().next().value; drawn.get(k).then(p => setTimeout(() => p.close(), 5000)); drawn.delete(k); } return i; }
+async function caveTile(m, z, x, y) {
+  const w = m.size / (1 << z), X = x * w, Y = y * w, over = m.floor ? m.floor.tiles.filter(t => t.x < X + w && t.y < Y + w && t.x + 850 > X && t.y + 850 > Y) : []; const under = await tile(m.base, z, x, y); if (!over.length) return under;
+  const k = m.id + '/' + z + '/' + x + '/' + y; if (seen.has(k)) { const v = seen.get(k); seen.delete(k); seen.set(k, v); return v; }
+  const pics = await block(m.base, 'cave:' + m.floor.area), c = new OffscreenCanvas(256, 256).getContext('2d', {willReadFrequently: true}), p = c.createImageData(256, 256); for (let i = 0, j = 0; i < p.data.length; i += 4) { if (under) { p.data[i] = under[j++]; p.data[i + 1] = under[j++]; p.data[i + 2] = under[j++]; } p.data[i + 3] = 255; } c.putImageData(p, 0, 0); c.imageSmoothingQuality = 'medium';
+  for (const t of over) if (pics[t.name]) c.drawImage(await picture(pics[t.name]), (t.x - X) / w * 256, (t.y - Y) / w * 256, 850 / w * 256, 850 / w * 256);
+  const d = c.getImageData(0, 0, 256, 256).data, v = new Uint8Array(256 * 256 * 3); for (let i = 0, j = 0; i < d.length; i += 4) { v[j++] = d[i]; v[j++] = d[i + 1]; v[j++] = d[i + 2]; }
+  seen.set(k, v); if (seen.size > 260) seen.delete(seen.keys().next().value); return v;
+}
 async function tile(m, z, x, y) {
+  if (m.base) return caveTile(m, z, x, y);
   const k = m.id + '/' + z + '/' + x + '/' + y; if (seen.has(k)) { const v = seen.get(k); seen.delete(k); seen.set(k, v); return v; }
   let s = m.pics[z + '/' + x + '/' + y], v = null;
   if (m.flat) {
@@ -254,8 +268,22 @@ async function best(m, pic, x, y, reach, dias, z) {
   return top;
 }
 const sizes = q => q.all ? DIAS : q.std ? [160] : q.hand ? USUAL : [150, 160, 170];
-const track = q => { const d = q.dia; return best(maps[q.id], q.pic, q.x, q.y, q.reach, q.wide ? [d * .94, d, d * 1.06] : [d], maps[q.id].fine); };
-async function around(q) { if (q.dia) return best(maps[q.id], q.pic, q.x, q.y, 8, [q.dia * .97, q.dia, q.dia * 1.03], maps[q.id].fine); const m = maps[q.id], c = await best(m, q.pic, q.x, q.y, 130, sizes(q), m.fine); return best(m, q.pic, c.x, c.y, 6, [c.dia * .97, c.dia, c.dia * 1.03], m.fine); }
+async function track(q) {
+  const m = maps[q.id], d = q.dia, dias = q.wide ? [d * .94, d, d * 1.06] : [d], on = q.lv ? onFloor(m, q.lv) : m, r = {...await best(on, q.pic, q.x, q.y, q.reach, dias, m.fine), lv: q.lv || null}; let alt = null;
+  for (const k of q.alts || []) { const a = await best(k ? onFloor(m, k) : m, q.pic, q.x, q.y, q.reach, [d], m.fine); if (!alt || a.s > alt.s) alt = {...a, lv: k || null}; } return {...r, alt};
+}
+async function around(q) {
+  const m = maps[q.id], one = async m => { if (q.dia) return best(m, q.pic, q.x, q.y, 8, [q.dia * .97, q.dia, q.dia * 1.03], m.fine); const c = await best(m, q.pic, q.x, q.y, 130, sizes(q), m.fine); return best(m, q.pic, c.x, c.y, 6, [c.dia * .97, c.dia, c.dia * 1.03], m.fine); };
+  let r = {...await one(m), lv: null}; if (r.s >= .6) return r;
+  for (const f of m.caves || []) if (f.tiles.some(t => Math.abs(t.mx - q.x) < t.r + 60 && Math.abs(t.my - q.y) < t.r + 60)) { const a = await one(onFloor(m, f.key)); if (a.s > r.s) r = {...a, lv: f.key}; } return r;
+}
+/* Looks through every cave of a region. */
+async function inCaves(q) {
+  const m = maps[q.id], dias = q.dia ? [q.dia] : q.std ? [160] : [150, 160, 170], hits = [];
+  for (const f of m.caves || []) for (const t of f.tiles) { await rest(q); hits.push({...await best(onFloor(m, f.key), q.pic, t.mx, t.my, t.r, dias, m.coarse), lv: f.key}); }
+  hits.sort((a, b) => b.s - a.s); const fin = []; for (const h of hits.slice(0, 6)) if (h.s > .3) { const n = onFloor(m, h.lv); fin.push({...await best(n, q.pic, h.x, h.y, mpp(m, m.coarse) * 3, [h.dia * .97, h.dia, h.dia * 1.03], m.fine), lv: h.lv}); }
+  fin.sort((a, b) => b.s - a.s); const w = fin[0] || {s: 0}, n = fin.find(f => Math.hypot(f.x - w.x, f.y - w.y) > 40); return {...w, next: n ? n.s : 0};
+}
 
 /* A small grey copy of a whole region, made once and kept. */
 function overview(m) { return m.small = m.small || shrink(m); }
@@ -300,12 +328,13 @@ async function find(q) {
   let turn = 0; for (const h of first) { if (++turn % 15 === 0) await rest(q); const r = await best(m, q.pic, h.x, h.y, hk * 2, [h.dia * .95, h.dia, h.dia * 1.05], z); if (r.s > .3) good.push(r); }
   good.sort((a, b) => b.s - a.s); const apart = []; for (const r of good) { if (!apart.some(a => Math.hypot(a.x - r.x, a.y - r.y) < 40)) apart.push(r); if (apart.length > 5) break; }
   const fin = []; for (const r of apart) fin.push(await best(m, q.pic, r.x, r.y, k * 3, [r.dia * .96, r.dia, r.dia * 1.04], m.fine));
-  fin.sort((a, b) => b.s - a.s); const w = fin[0] || {s: 0}; return {...w, next: fin[1] ? fin[1].s : 0};
+  fin.sort((a, b) => b.s - a.s); const w = {...fin[0] || {s: 0}, next: fin[1] ? fin[1].s : 0}; if (!q.caves || w.s >= .62 || !(m.caves || []).length) return w;
+  const c = await inCaves(q); return c.s > w.s ? {...c, next: Math.max(c.next, Math.hypot(c.x - w.x, c.y - w.y) > 40 ? w.s : 0)} : {...w, next: Math.max(w.next, c.s)};
 }
 </script>
 <script>
 "use strict";
-const APP = 20;
+const APP = 21;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -492,18 +521,18 @@ async function learnNames() {
 /* ---------- Underground ---------- */
 /* Which official map a region is on. All others are parts of the main world, 8. */
 const STATE = {'tethys-deep': '900', 'vault-underground': '902', avinoleum: '903', fabricatorium: '905', 'lahai-roi': '906', 'dimmr-plains': '909', 'chronorift-metropolis': '910', 'simulacrum-nexus': '912'};
-/* Region, English name and floor names of each underground area. The game's own names where the marker lists have them, else a translation. */
+/* Region, English name and floor names of each underground area. The game's own names, except for Sierra Buffalo (66 and up), which are translations. */
 const HU = 'huanglong', RI = 'rinascita', SE = 'septimont', SA = 'sanguis', RO = 'roya-frostlands', ME = 'mengzhou', BU = 'official-5-8', TE = 'tethys-deep', VA = 'vault-underground', LA = 'lahai-roi', DI = 'dimmr-plains', NE = 'simulacrum-nexus';
 const AREAS = {
-  1: [HU, 'Firmament Pass', 'Upper', 'Middle', 'Lower'], 2: [HU, 'Woodveil Hall', 'Upper', 'Middle', 'Lower'], 3: [HU, "Loong's Rest", 'Upper', 'Lower'], 7: [HU, 'Chillmist Pit'],
-  8: [RI, 'Glimmering Sea Cave'], 9: [RI, "Fool's Paradise"], 10: [RI, 'Eulogy Sanctum'], 11: [RI, 'Cliffside Ruins'], 12: [RI, 'Sunken Fantasy Ruins'], 13: [RI, 'Oak Courtyard, lower level'], 18: [RI, 'Hidden Repository', 'B1', 'B2'], 19: ['beohr-waters', 'Avinoleum: Old Site'],
-  20: [SE, "Stone Dragon's Rest", 'Upper', 'Lower'], 21: [SE, 'Minos Waterway'], 23: [SA, 'Sanctum of Quietude'], 24: [SA, 'Howlfang Lair'], 25: [SA, 'Maroonwood Crypt'], 26: [SA, 'Maroonwood Maw'], 27: [SA, "Corrosaurus's Throat"],
-  44: [RO, 'SkyArk Space Station', 'Main', 'Blocked Sector', 'Test Sector 1', 'Test Sector 2'], 45: [RO, 'Observation Passage'], 46: [RO, 'Everfrost Cavern'], 47: [RO, 'Ginnungamere'], 48: [RO, 'Regrowth Forest Pod'],
-  54: [ME, 'Central Workshop'], 55: [ME, 'Machine Terrace'], 56: [ME, 'Sealed Depths', '3F', '2F', '1F', 'Fogveil Core'], 57: [ME, 'Fogveil Cavern'], 58: [ME, 'Fogveil Pavilion', 'Upper', 'Lower'], 59: [ME, 'Hidden Passage'],
+  1: [HU, "Truthseeker's Pass", 'Upper', 'Middle', 'Lower'], 2: [HU, 'Woodveil Hall', 'Upper', 'Middle', 'Lower'], 3: [HU, 'Mianloong Chamber', 'Upper', 'Lower'], 7: [HU, "Tiger's Maw: Dust-Sealed Track"],
+  8: [RI, 'Iridescent Hollow'], 9: [RI, "Fool's Elysium"], 10: [RI, 'Hallowed Reach: Underground'], 11: [RI, 'Fractured Cavern'], 12: [RI, 'Sunken Ideals: Ruins'], 13: [RI, 'Oakheart Highcourt: Lower Tier'], 18: [RI, 'A Hidden Place', 'B1', 'B2'], 19: ['beohr-waters', 'Avinoleum: Sunken Remains'],
+  20: [SE, "Ashen Dragon's Crypt", 'Upper', 'Lower'], 21: [SE, 'Minos Sewers'], 23: [SA, 'Sanctum of Quietude'], 24: [SA, 'Howlfang Lair'], 25: [SA, 'Maroonwood Crypt'], 26: [SA, 'Maroonwood Maw'], 27: [SA, 'Erosion Cavern'],
+  44: [RO, 'SkyArk Space Station', 'Main', 'Restricted Zone', 'Lab 1', 'Lab 2'], 45: [RO, 'Observation Passage'], 46: [RO, 'Everfrost Cavern'], 47: [RO, 'Ginnungamere'], 48: [RO, 'Upphaf Life Chamber'],
+  54: [ME, 'Central Workshop'], 55: [ME, 'Snare Platform'], 56: [ME, 'Lockpit', '3F', '2F', '1F', 'Fogveil Pivot'], 57: [ME, 'Fogveil Cavern'], 58: [ME, 'Fogveil Pagoda', 'Upper', 'Lower'], 59: [ME, 'Secret Entrance'],
   66: [BU, 'Rustbone Outpost'], 67: [BU, "Falcon's Eye"], 68: [BU, 'Bonerot Cave'], 69: [BU, 'Lantern Sea Cave'], 70: [BU, 'Sunlight Cave'], 71: [BU, 'Brown Coral Cave'], 72: [BU, 'Red Coral Cave'], 73: [BU, 'Red Velvet Road'], 74: [BU, 'Skyspring Mountain'], 75: [BU, 'Skyspring Mountain North'], 76: [BU, 'Connaught Tunnel'], 77: [BU, 'Blind Cave'], 78: [BU, 'Orea Sea', 'Surface waters', 'Middle', 'Overview', 'Bottom', 'Abyss'], 79: [BU, 'Tunnel of Lost Dreams'],
-  4: [TE, 'Golden Bough', '2F', '1F'], 5: [TE, 'Asylum of Errors', '1F', 'B1'], 6: [TE, 'Mirror of Eidos: Secret Room'], 14: [VA, 'Echo Station'], 15: [VA, 'Precious Metals and Artworks Depository', '1F', '2F', '3F', '4F'], 16: [VA, 'Echo Depository', '1F', '2F', '3F', '4F'], 17: [VA, 'Underground Depository'], 22: ['fabricatorium', 'Energy Hub, lower level'],
-  30: [LA, 'Startorch Academy', 'Plaza', 'Classrooms', 'Transport', 'Library and lounge'], 31: [LA, 'Drowned Forest Vortex'], 32: [LA, 'Hollow Valley North'], 33: [LA, 'Hollow Valley'], 34: [LA, 'Hollow Valley South'], 35: [LA, 'Lightfall Tunnel'], 36: [LA, 'Riseway-Sundermere Corridor: Underground'], 37: [LA, 'Riseway-Sundermere Corridor: Riseway Base'], 38: [LA, 'Spacetrek-Bjartr Corridor'], 39: [LA, 'Solistree Core'], 40: [LA, 'The First Solistree', '1F', '2F', '3F'], 41: [LA, 'The Second Solistree', '1F', '2F', '3F'], 42: [LA, 'The Third Solistree', '1F', '2F'], 43: [LA, 'The Fourth Solistree', '1F', '2F'],
-  49: [DI, 'Threshold of Tomorrow'], 50: [DI, 'Stalaglow Cavern'], 51: [DI, 'Unfinished Ruins'], 52: [DI, 'Cradle of Falsehood', 'Entrance', '1F', '2F'], 53: [DI, 'Rust Hill'],
+  4: [TE, 'Bank of Life', '2F', '1F'], 5: [TE, 'Error Cell', '1F', 'B1'], 6: [TE, 'Eidoscope: Secret Room'], 14: [VA, 'Echo Station Interior'], 15: [VA, 'Precious Metals and Artworks Depository', '1F', '2F', '3F', '4F'], 16: [VA, 'Echo Depository', '1F', '2F', '3F', '4F'], 17: [VA, 'Unknown Vault Area'], 22: ['fabricatorium', 'Energy Hub: Lower Tier'],
+  30: [LA, 'Startorch Academy', 'Square', 'Teaching Zone', 'Freight Zone', 'Recreational Zone'], 31: [LA, 'Submerged Tunnel'], 32: [LA, 'Orbit Valley Pass: North'], 33: [LA, 'Orbit Valley Pass: Main'], 34: [LA, 'Orbit Valley Pass: South'], 35: [LA, 'Lightfall Tunnel'], 36: [LA, 'Riseway-Sundermere Corridor: Underground'], 37: [LA, 'Riseway-Sundermere Corridor: Riseway Base'], 38: [LA, 'Spacetrek-Bjartr Corridor'], 39: [LA, "The Solistree's Core"], 40: [LA, 'The First Solistree', '1F', '2F', '3F'], 41: [LA, 'The Second Solistree', '1F', '2F', '3F'], 42: [LA, 'The Third Solistree', '1F', '2F'], 43: [LA, 'The Fourth Solistree', '1F', '2F'],
+  49: [DI, "Tomorrow's Horizon"], 50: [DI, 'Stalaglow Cavern'], 51: [DI, 'Nevermore Halls'], 52: [DI, 'Voidthirst Cradle', 'Entrance', '1F', '2F'], 53: [DI, 'Rustbound Hillside'],
   60: [NE, 'Cascade Hollow'], 61: [NE, 'Thousandbloom Grotto'], 62: [NE, 'Wandering Heart Ruins'], 63: [NE, 'Stillfrost Crossing', 'Upper', 'Lower'], 64: [NE, 'Rime Grotto', 'Upper', 'Lower'], 65: [NE, 'Abyssbrink Grotto']
 };
 /* level: the floor that is open, {area, floor}, or null for the surface. */
@@ -512,10 +541,10 @@ window.WUWA_FLOORS = (state, o) => { floorNotes[state] = o; };
 const stateOf = d => d.flat ? d.id.split('-')[2] : STATE[d.id] || '8';
 /* Metres of the official map to metres of a region. */
 const shiftOf = d => [d.startX - d.xOff / 1e4, d.startY - d.yOff / 1e4];
+async function notes(d) { const s = stateOf(d); if (!(s in floorNotes)) { await fetchNote('data/floors/' + s + '.js'); if (!(s in floorNotes)) floorNotes[s] = null; } return floorNotes[s]; }
 async function made(d) {
   const l = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)), s = stateOf(d);
-  if (!(s in floorNotes)) { await fetchNote('data/floors/' + s + '.js'); if (!(s in floorNotes)) floorNotes[s] = null; }
-  try { if (floorNotes[s]) { caves[d.id] = cavesOf(d, floorNotes[s]); return withFloors(d, l, floorNotes[s]); } } catch (e) { console.warn('floors', d.id, e); } caves[d.id] = []; return l;
+  await notes(d); try { withExtra(d, l); if (floorNotes[s]) { caves[d.id] = cavesOf(d, floorNotes[s]); return withFloors(d, l, floorNotes[s]); } } catch (e) { console.warn('floors', d.id, e); } caves[d.id] = []; return l;
 }
 /* The underground areas of a region. One that is new belongs to the region whose square it is in, the smallest if there are more. */
 function cavesOf(d, o) {
@@ -526,10 +555,21 @@ function cavesOf(d, o) {
     else { const x = all.reduce((n, t) => n + (t[0] - .5) * 850, 0) / all.length, y = all.reduce((n, t) => n + (.5 - t[1]) * 850, 0) / all.length, at = REG.filter(q => stateOf(q) === s && inside(q, x, y)).sort((p, q) => p.size - q.size); if (!at.length || at[0].id !== d.id) continue; }
     const names = known ? known.slice(2) : [], tile = t => ({src: 'data/floors/' + s + '/' + t[2], x: ox + (t[0] - 1) * 850, y: oy - t[1] * 850, bits: t[3]}), many = a.floors.length > 1;
     const c = {id: String(a.id), name: known ? known[1] : 'New cave ' + a.id, many, floors: a.floors.map((f, i) => ({key: f.n + '/' + a.id, name: many ? names[i] || 'Level ' + (i + 1) : 'Underground', tiles: f.tiles.map(tile)})), dots: [], shape: null};
-    const dots = new Map(); for (const t of c.floors.flatMap(f => f.tiles)) { const b = t.bits ? atob(t.bits) : ''; delete t.bits; for (let i = 0; i < 4096; i++) if (!b || b.charCodeAt(i >> 3) >> (i & 7) & 1) { const x = t.x + (i % 64 + .5) * 850 / 64, y = t.y + ((i >> 6) + .5) * 850 / 64; dots.set(x + ',' + y, [x, y]); } } c.dots = [...dots.values()]; c.big = c.dots.length;
+    const dots = new Map(); for (const t of c.floors.flatMap(f => f.tiles)) { const b = t.bits ? atob(t.bits) : '', q = [1e9, 1e9, -1e9, -1e9]; delete t.bits; for (let i = 0; i < 4096; i++) if (!b || b.charCodeAt(i >> 3) >> (i & 7) & 1) { const x = t.x + (i % 64 + .5) * 850 / 64, y = t.y + ((i >> 6) + .5) * 850 / 64; dots.set(x + ',' + y, [x, y]); q[0] = Math.min(q[0], x); q[1] = Math.min(q[1], y); q[2] = Math.max(q[2], x); q[3] = Math.max(q[3], y); } t.mx = (q[0] + q[2]) / 2; t.my = (q[1] + q[3]) / 2; t.r = Math.max(q[2] - q[0], q[3] - q[1]) / 2 + 12; } c.dots = [...dots.values()]; c.big = c.dots.length;
     const xs = c.floors.flatMap(f => f.tiles.map(t => t.x)), ys = c.floors.flatMap(f => f.tiles.map(t => t.y)); c.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs) + 850, Math.max(...ys) + 850]; out.push(c);
   }
   return out;
+}
+/* Kinds of markers that only ghzs666.com has. Its map is a web map, so its places are turned into metres first: scale, then where its middle is. */
+let extraNote = []; window.WUWA_EXTRA = l => { extraNote = Array.isArray(l) ? l : []; };
+const EXTRA = {huanglong: ['', 132.222, 425, 1275], rinascita: ['676a1ca2582d750001f179d4', 113.333, 8500, 5950], 'riccioli-island': ['67ad5b96bf0ba9000112cec9', 56.667, 7225, 3825], avinoleum: ['67e39c8a14d3aa0001642dad', 100.6, 1132, -1], 'tethys-deep': ['66f6839453e99300016ef123', 56.667, -425, 425]};
+const KINDS = {'Challenge Project': ['Challenge Project', 'bosses'], 'Book fragments/records': ['Book Fragment', 'collect'], 'Elite Monster': ['Elite Monster', 'enemies'], 'Mica glaze rock': ['Mica Glaze Rock', 'materials'], Astrites: ['Astrites', 'collect'], 'Crab Chest': ['Crab Chest', 'chests']};
+function withExtra(d, list) {
+  const f = EXTRA[d.id]; if (!f) return; const [ox, oy] = shiftOf(d);
+  for (const e of extraNote) {
+    const k = e.map === f[0] && KINDS[e.name]; if (!k || !e.points || list.some(t => t.name === k[0])) continue; const t = {name: k[0], key: 'extra', group: k[1], color: colorOf(k[0]), list: [], pic: picOf({MarkTitle: e.name}, d)};
+    for (const [id, la, lo] of e.points) { const x = f[1] * lo + f[2] + ox, y = f[3] - f[1] * Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)) * 180 / Math.PI + oy; if (x >= 0 && y >= 0 && x <= d.size && y <= d.size) t.list.push({id: d.id + ':more:' + id, type: t, x, y}); } if (t.list.length) list.push(t);
+  } list.sort((a, b) => a.name.localeCompare(b.name));
 }
 /* Finds the floor of each marker by its place, and adds chests and the like that only the official map has. */
 function withFloors(d, list, o) {
@@ -981,9 +1021,18 @@ const looks = {};
 const finder = new Worker(URL.createObjectURL(new Blob([$('finder').textContent], {type: 'text/javascript'})));
 /* Gives the finder the pictures of a region the first time it is needed. */
 function feed(id) {
-  const d = REG.find(r => r.id === id), give = pics => { finder.postMessage({do: 'map', id, size: d.size, coarse: d.coarse, fine: d.fine, flat: !!d.flat, blocks: d.blocks, pics}); };
-  return looks[id] = looks[id] || (d.flat ? Promise.resolve(give({})) : pull('data/' + id + '/look/c.js?' + d.stamp, 'l' + id + 'c').then(give)).catch(e => { delete looks[id]; throw e; });
+  const d = REG.find(r => r.id === id), give = async pics => { finder.postMessage({do: 'map', id, size: d.size, coarse: d.coarse, fine: d.fine, flat: !!d.flat, blocks: d.blocks, pics}); await feedCaves(d); };
+  return looks[id] = looks[id] || (d.flat ? give({}) : pull('data/' + id + '/look/c.js?' + d.stamp, 'l' + id + 'c').then(give)).catch(e => { delete looks[id]; throw e; });
 }
+/* The floors under a region, for the finder. It asks for their pictures when it needs them. */
+async function feedCaves(d) {
+  const o = await notes(d), l = []; try { for (const a of o ? caves[d.id] || cavesOf(d, o) : []) for (const f of a.floors) l.push({key: f.key, area: a.id, tiles: f.tiles.filter(t => t.r > 0).map(t => ({x: t.x, y: t.y, mx: t.mx, my: t.my, r: t.r, name: t.src.split('/').pop()}))}); } catch (e) { console.warn('floors', d.id, e); }
+  finder.postMessage({do: 'caves', id: d.id, caves: l});
+}
+/* deck: the floor the tracker sees you on, null for the surface. The map follows when it changes. */
+let deck = null, swap = 0;
+function toDeck(key) { deck = key || null; swap = 0; setLevel(deck ? floorFor(deck) : null); }
+const placeName = () => { const q = deck && floorFor(deck); return MAP.name + (q ? ', ' + q.area.name + (q.area.many ? ' (' + q.floor.name + ')' : '') : ''); };
 /* Gets every region ready in the background, so the first search is quick. */
 let ready = new Set(), prepping = false;
 function prepare() {
@@ -1057,7 +1106,7 @@ async function send() {
   }
   /* No arrow means a menu, a loading screen or a cutscene, so wait. A circle drawn by hand is tried anyway after a while. */
   if (ok) goneAt = now;
-  if (ok) { arrowSeen = true; if (hidden) { hidden = false; lostAt = 0; foundAt = 0; say(mode === 'track' ? 'Tracking you on ' + MAP.name + '.' : 'Looking for you\u2026', mode === 'track' ? 'ok' : ''); } }
+  if (ok) { arrowSeen = true; if (hidden) { hidden = false; lostAt = 0; foundAt = 0; say(mode === 'track' ? 'Tracking you on ' + placeName() + '.' : 'Looking for you\u2026', mode === 'track' ? 'ok' : ''); } }
   else if (!hand || arrowSeen || now - waitFrom < 6000) {
     if (!hidden) waitFrom = now; hidden = true; lostAt = 0; speed = {x: 0, y: 0}; const dark = black(ring ? pic : snap({x: .5, y: .5, r: .4}));
     return say(dark && now - waitFrom > 3000 ? 'The shared picture is black. Set the game to windowed mode, then share it again.' : arrowSeen ? 'Paused: the minimap is hidden.' : now - waitFrom > 15000 ? 'I cannot see your minimap yet. Close game menus, and check that you shared the game.' : 'Looking for your minimap\u2026', dark && now - waitFrom > 3000 ? 'bad' : '');
@@ -1067,13 +1116,16 @@ async function send() {
   try { await feed(id); } catch (e) { if (t === turn) { busy = false; if (mode === 'find' && order.length > 1) order.shift(); else { mode = 'off'; say(e.message, 'bad'); } } return; }
   if (t !== turn) return; if (!stream) { busy = false; return; } if (performance.now() - now > 150) pic = snap();
   const q = {do: mode === 'find' ? 'find' : mode === 'near' ? 'near' : 'track', id, n: t, pic};
-  if (mode === 'find') { if (dia) q.dia = dia; q.std = ring.std || ring.exact; q.hand = ring.hand || tries > 1; if (q.std && tries > 1) q.std = false; q.all = tries > 2 && ring.hand; if (id !== MAP.id) say('Checking the ' + REG.find(r => r.id === id).name + ' map\u2026'); }
+  if (mode === 'find') { if (dia) q.dia = dia; q.std = ring.std || ring.exact; q.hand = ring.hand || tries > 1; if (q.std && tries > 1) q.std = false; q.all = tries > 2 && ring.hand; q.caves = id === MAP.id || tries > 0 || load('wuwa-recent', []).slice(0, 2).includes(id); if (id !== MAP.id) say('Checking the ' + REG.find(r => r.id === id).name + ' map\u2026'); }
   else if (mode === 'near') { q.x = spot.x; q.y = spot.y; q.dia = spot.dia; q.std = ring.std || ring.exact; q.hand = ring.hand; }
-  else { const gap = lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = me.x + speed.x; q.y = me.y + speed.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; }
+  else { const gap = lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = me.x + speed.x; q.y = me.y + speed.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; q.lv = deck;
+    /* Now and then, and right away when the picture stops matching, the other floors here are looked at too. */
+    if (deck || lostAt || ticks % 4 === 0) { const l = below(me.x, me.y, 70).flatMap(a => a.floors.map(f => f.key)); if (deck) l.unshift(''); q.alts = lostAt || ticks % 4 === 0 ? l.filter(k => k !== (deck || '')).slice(0, 12) : []; } }
   finder.postMessage(q, [pic.buffer]);
 }
 finder.onmessage = e => {
   const r = e.data;
+  if (r.need && r.need.startsWith('cave:')) { const d = REG.find(x => x.id === r.id), a = r.need.slice(5), s = stateOf(d); pull('data/floors/' + s + '/look-' + a + '.js?' + floorSeen, 'lcave' + s + a).then(pics => finder.postMessage({do: 'block', id: r.id, b: r.need, pics}), () => finder.postMessage({do: 'block', id: r.id, b: r.need, pics: {}})); return; }
   if (r.need) { const d = REG.find(x => x.id === r.id), give = pics => finder.postMessage({do: 'block', id: r.id, b: r.need, pics}); pull('data/' + r.id + '/look/f-' + r.need + '.js?' + d.stamp, 'l' + r.id + 'f-' + r.need).then(give, () => give({})); return; }
   if (r.done === 'prep') { prepping = false; prepare(); return; }
   if (r.n !== turn) return; busy = false;
@@ -1081,8 +1133,10 @@ finder.onmessage = e => {
   if (r.error) { say('Tracking hit a problem: ' + r.error, 'bad'); foundAt = performance.now() + 2000; return; }
   lastScore = r.s;
   if (r.done === 'track') {
+    /* Another floor has to fit clearly better, twice in a row, unless this one does not fit at all. */
+    const a = r.alt; if (a && a.s >= (a.lv ? .6 : .55) && a.s > r.s + .1) { if (++swap > 1 || r.s < .42) { toDeck(a.lv); usual = a.s; lostAt = 0; Object.assign(r, a); say('Tracking you on ' + placeName() + '.', 'ok'); } } else if (a) swap = 0;
     /* Judge each reading against how well this place normally matches. */
-    if (r.s >= Math.max(.42, usual * .65)) { usual += (r.s - usual) * .05; if (lostAt) { lostAt = 0; say('Tracking you on ' + MAP.name + '.', 'ok'); } dia += (r.dia - dia) * .3; move(r);
+    if (r.s >= Math.max(.42, usual * .65)) { usual += (r.s - usual) * .05; if (lostAt) { lostAt = 0; say('Tracking you on ' + placeName() + '.', 'ok'); } dia += (r.dia - dia) * .3; move(r);
       /* The real minimap is always 160 m wide. That corrects a size that was only estimated from the arrow. */
       if (!ring.std && !ring.hand && !ring.exact && r.s > .6 && ++steady > 7) { ring = {...ring, r: ring.r * 160 / dia, exact: true}; dia = 160; steady = 0; } }
     else { speed = {x: 0, y: 0}; if (!lostAt) lostAt = performance.now(); if (performance.now() - lostAt > 1200) { lostAt = 0; look(); say('Lost you. Looking again\u2026'); } }
@@ -1096,15 +1150,15 @@ finder.onmessage = e => {
     pool.push(r); order.shift(); if (!tries && r.id === MAP.id && lastSpot && lastSpot.id !== MAP.id) soon.push(lastSpot); if (order.length) return;
     /* No region matched strongly, so try the best of them all. */
     const rank = r => r.s + Math.min(.15, r.s - r.next); pool.sort((a, b) => rank(b) - rank(a)); const w = pool[0], same = maybe && maybe.id === w.id && Math.hypot(maybe.x - w.x, maybe.y - w.y) < 50; maybe = w;
-    if (w.s >= .55 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .1 || w.s >= .5 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .12 && same) { spot = {x: w.x, y: w.y, id: w.id, dia: w.dia}; mode = 'near'; return; }
+    if (w.s >= .55 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .1 || w.s >= .5 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .12 && same) { spot = {x: w.x, y: w.y, id: w.id, dia: w.dia, lv: w.lv}; mode = 'near'; return; }
   }
   if (!near && !ring.std && !ring.hand && tries) { skip.push({...ring, until: performance.now() + 20000}); ring = null; tries = -1; }
   mode = 'find'; round(); dia = 0; tries++; foundAt = performance.now() + (tries > 3 ? 10000 : 500);
-  say(tries > 1 ? (news.busy ? 'Not in the maps downloaded so far. More are on the way.' : 'Not found yet, still trying. Caves, buildings and open water may not match until you leave them.') : 'Still looking\u2026');
+  say(tries > 1 ? (news.busy ? 'Not in the maps downloaded so far. More are on the way.' : 'Not found yet, still trying. Buildings and open water may not match until you leave them.') : 'Still looking\u2026');
 };
 function lock(r) {
   lastSpot = {x: r.x, y: r.y, id: r.id, last: true}; panned = false;
-  maybe = null; dia = r.dia; usual = r.s; save('wuwa-recent', [r.id, ...load('wuwa-recent', []).filter(i => i !== r.id)].slice(0, 6)); lostAt = 0; const said = () => say('Tracking you on ' + MAP.name + '.', 'ok');
+  maybe = null; dia = r.dia; usual = r.s; save('wuwa-recent', [r.id, ...load('wuwa-recent', []).filter(i => i !== r.id)].slice(0, 6)); lostAt = 0; const said = () => { toDeck(r.lv); say('Tracking you on ' + placeName() + '.', 'ok'); };
   if (r.id === MAP.id) { mode = 'track'; arrive(r); return said(); }
   mode = 'off'; const t = turn; go(r.id, r).then(() => { if (t === turn) { mode = 'track'; said(); } }).catch(x => say(x.message, 'bad'));
 }
@@ -1221,8 +1275,8 @@ async function regions() {
 let stampSeen = '', keepSeen = null;
 /* Reads the lists of icons again. Says whether they changed. */
 async function icons() {
-  const old = iconNote; iconNote = ''; await fetchNote('data/site-icons.js'); await fetchNote('data/my-icons.js');
-  iconNote = JSON.stringify([[...siteIcons], [...mine]]); return iconNote !== old;
+  const old = iconNote; iconNote = ''; await fetchNote('data/site-icons.js'); await fetchNote('data/my-icons.js'); await fetchNote('data/site-points.js');
+  iconNote = JSON.stringify([[...siteIcons], [...mine], extraNote]); return iconNote !== old;
 }
 /* Gives the open map its new icons without moving it. */
 async function remake() {
@@ -1230,7 +1284,7 @@ async function remake() {
   const l = await made(d); if (MAP !== d) return; sets[d.id] = types = l; markers = types.flatMap(t => t.list); route = []; nearest(); refresh();
 }
 async function listen() {
-  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } handOver(); } if (news.floors !== floorSeen) { const first = floorSeen === null; floorSeen = news.floors; if (!first && MAP) { floorNotes = {}; const f = level && level.floor.key; await remake(); if (f) setLevel(floorFor(f)); shapes(MAP); } } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
+  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } handOver(); } if (news.floors !== floorSeen) { const first = floorSeen === null; floorSeen = news.floors; if (!first && MAP) { floorNotes = {}; const f = level && level.floor.key; for (const k in caves) delete caves[k]; await remake(); for (const k in looks) { const d = REG.find(r => r.id === k); if (d) feedCaves(d); } if (f) setLevel(floorFor(f)); shapes(MAP); } } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
   setTimeout(listen, news.busy ? 2000 : 8000);
 }
 async function start() {

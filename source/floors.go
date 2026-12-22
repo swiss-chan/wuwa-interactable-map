@@ -33,6 +33,9 @@ type layerArea struct {
 	} `json:"floors"`
 }
 
+// Raise this when the files made from the downloads change.
+const floorForm = "|2"
+
 func floorDir() string { return filepath.Join(data, "floors") }
 
 // Finds out how fresh the lists are that are here already.
@@ -57,13 +60,13 @@ func saveFloors() error {
 	sort.Strings(order)
 	for _, s := range order {
 		mark := filepath.Join(floorDir(), s+".txt")
-		if b, _ := os.ReadFile(mark); string(b) == kuroVer {
+		if b, _ := os.ReadFile(mark); string(b) == kuroVer+floorForm {
 			continue
 		}
 		if err := stateFloors(s); err != nil {
 			return err
 		}
-		if err := put(mark, []byte(kuroVer)); err != nil {
+		if err := put(mark, []byte(kuroVer+floorForm)); err != nil {
 			return err
 		}
 	}
@@ -108,6 +111,10 @@ func stateFloors(state string) error {
 	areas, list, names := []area{}, []job{}, map[string]bool{}
 	for _, l := range layers {
 		a := area{ID: strings.Trim(string(l.ID), `"`), Name: l.Name}
+		if _, err := strconv.Atoi(a.ID); err != nil {
+			note("  Unknown underground area: %.60s", a.ID)
+			continue
+		}
 		for _, f := range l.Floors {
 			o := floor{Name: f.Name, Tiles: [][4]any{}}
 			o.N, _, _ = strings.Cut(f.ID, "/")
@@ -152,6 +159,21 @@ func stateFloors(state string) error {
 			for i := range f.Tiles {
 				f.Tiles[i][3] = shapeOf(filepath.Join(floorDir(), state, f.Tiles[i][2].(string)))
 			}
+		}
+	}
+	// The tracker gets its own copy of the pictures, one file for each area.
+	for _, a := range areas {
+		pics := map[string]string{}
+		for _, f := range a.Floors {
+			for _, t := range f.Tiles {
+				if b, err := os.ReadFile(filepath.Join(floorDir(), state, t[2].(string))); err == nil {
+					pics[t[2].(string)] = base64.StdEncoding.EncodeToString(b)
+				}
+			}
+		}
+		b, _ := json.Marshal(pics)
+		if err := put(filepath.Join(floorDir(), state, "look-"+a.ID+".js"), []byte(`WUWA_LOOK("cave`+state+`","`+a.ID+`",`+string(b)+");")); err != nil {
+			return err
 		}
 	}
 	types, err := floorMarkers(in("position"))

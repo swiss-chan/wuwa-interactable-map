@@ -17,8 +17,8 @@ var siteFile = regexp.MustCompile(`^[a-f0-9]{24}\.(png|jpg|jpeg|webp)$`)
 
 // The icons of ghzs666.com, for every map it has. Its lists are asked for once a day. Pictures that are here are never asked for again.
 func saveSiteIcons() error {
-	list := filepath.Join(data, "site-icons.js")
-	if s, err := os.Stat(list); err == nil && time.Since(s.ModTime()) < 24*time.Hour {
+	list, points := filepath.Join(data, "site-icons.js"), filepath.Join(data, "site-points.js")
+	if s, err := os.Stat(list); err == nil && time.Since(s.ModTime()) < 24*time.Hour && hasFile(points) {
 		return nil
 	}
 	tell("Checking the icons", 0, true, "", true)
@@ -36,7 +36,7 @@ func saveSiteIcons() error {
 	}
 	dir := filepath.Join(data, "icons", "site")
 	os.MkdirAll(dir, 0o755)
-	jobs, entries, seen := []job{}, [][3]string{}, map[string]bool{}
+	jobs, entries, seen, extra := []job{}, [][3]string{}, map[string]bool{}, []extraType{}
 	for _, m := range append([]siteMap{{"", "Huanglong"}}, maps...) {
 		from := siteAPI
 		if m.ID != "" {
@@ -47,9 +47,13 @@ func saveSiteIcons() error {
 		}
 		var groups []struct {
 			Resources []struct {
-				Name string `json:"name_en"`
-				Own  string `json:"name"`
-				Icon string `json:"icon_url"`
+				Name   string `json:"name_en"`
+				Own    string `json:"name"`
+				Icon   string `json:"icon_url"`
+				Points []struct {
+					ID string `json:"_id"`
+					At [2]num `json:"coordinates"`
+				} `json:"points"`
 			} `json:"resources"`
 		}
 		if err = json.Unmarshal([]byte(t), &groups); err != nil {
@@ -63,6 +67,15 @@ func saveSiteIcons() error {
 				}
 				if strings.TrimSpace(r.Name) == "" {
 					r.Name = r.Own
+				}
+				if name := strings.TrimSpace(r.Name); extraTypes[name] {
+					e := extraType{m.ID, name, [][3]any{}}
+					for _, p := range r.Points {
+						if p.At[0].ok && p.At[1].ok {
+							e.Points = append(e.Points, [3]any{p.ID, p.At[0].v, p.At[1].v})
+						}
+					}
+					extra = append(extra, e)
 				}
 				entries = append(entries, [3]string{m.Name, strings.TrimSpace(r.Name), f})
 				if !seen[f] {
@@ -95,12 +108,24 @@ func saveSiteIcons() error {
 	if err = put(list, []byte("WUWA_SITE("+string(b)+");")); err != nil {
 		return err
 	}
+	if b, err = json.Marshal(extra); err == nil {
+		put(points, []byte("WUWA_EXTRA("+string(b)+");"))
+	}
 	if len(here) > 200 {
 		dropCopies()
 	}
 	myIcons()
 	saveList()
 	return nil
+}
+
+// Marker types that wuthering.gg does not have. Their places come from ghzs666.com.
+var extraTypes = map[string]bool{"Challenge Project": true, "Book fragments/records": true, "Elite Monster": true, "Mica glaze rock": true, "Astrites": true, "Crab Chest": true}
+
+type extraType struct {
+	Map    string   `json:"map"`
+	Name   string   `json:"name"`
+	Points [][3]any `json:"points"` // Id, latitude, longitude.
 }
 
 // Version 11 came with smaller copies of these icons in my-icons. They would hide the better ones, so exactly those files are removed.
