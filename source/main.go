@@ -26,7 +26,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 11
+const app = 12
 
 //go:embed page.html
 var page string
@@ -35,6 +35,8 @@ var (
 	base       = "https://wuthering.gg"
 	kuroStatic = "https://web-static.kurobbs.com"
 	kuroAPI    = "https://api.kurobbs.com"
+	siteAPI    = "https://api-wiki-game.ghzs.com/v1d0/web/kurogame-mc/map"
+	siteFiles  = "https://static.ghzs666.com/game-wiki/images/"
 	updates    = "https://raw.githubusercontent.com/swiss-chan/wuwa-interactable-map/HEAD/"
 	home, data string
 	logFile    *os.File
@@ -1044,6 +1046,10 @@ func download() error {
 		if !have[id] {
 			rows = append(rows, &region{ID: id})
 		}
+	}
+	if err := saveSiteIcons(); err != nil {
+		note("  Icons from ghzs666.com: %v", err)
+		failed += " Some icons could not be downloaded."
 	}
 	icons := func() {
 		if err := saveIcons(); err != nil {

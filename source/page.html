@@ -278,7 +278,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 11;
+const APP = 12;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
@@ -367,10 +367,29 @@ const pics = new Map(), misses = new Map();
 const mine = new Map(), plainName = n => String(n).toLowerCase().replace(/[^a-z0-9]+/g, '');
 window.WUWA_MINE = l => { mine.clear(); for (const f of l) mine.set(plainName(f.replace(/\.\w+$/, '')), 'my-icons/' + encodeURIComponent(f)); };
 function ownPic(name, pic) { for (const n of [name, name.replace(/\s*\([^)]*\)\s*$/, ''), name.split(':')[0], pic.replace(/\.\w+$/, '')]) { const f = n && mine.get(plainName(n)); if (f) return f; } return ''; }
-function picOf(e, d) { const n = String(e.UnlockMarkPic || ''), own = ownPic(String(e.MarkTitle), n); if (own) return own; return /^[\w.-]+\.png$/.test(n) ? 'data/icons/' + n : e.Icon && /^[\w./-]+$/.test(e.Icon) ? 'data/icons/' + e.Icon.replace(/\//g, '_') : ''; }
+/* The icons of ghzs666.com, map by map: [map, name, file]. Some of its names differ from the ones here. A name starting with * is the game's picture. */
+const SITE = {bookreading: ['*SP_IconMap_Play_03_UI'], mountainviewing: ['*SP_IconMap_Play_04_UI'], datacopying: ['*SP_IconMap_Play_01_UI'], caveentrance: ['*SP_IconMap_Layer_UI', 'caveentrance'], sidequest: ['*SP_IconMap_Task_02_1_UI'],
+  nightmarenest: ['*SP_IconMonsterHead_1006_UI'], treasurespot: ['treasurespot', '*SP_IconMap_Play_15_UI'], racingchallenge: ['*SP_IconMap_Play_62_UI'], flightracing: ['*SP_IconMap_Play_69_UI'], permanenttrack: ['*SP_IconMap_Play_68_UI'], voidcube: ['voidmatterblocks'],
+  luminforge: ['lightbuilder'], shellcreditschest: ['supplychestscattered'], worm: ['frostbug'], bell: ['windchimer'], fragipurple: ['indigoite'], chaserazor: ['carapace'], hoochief: ['hoochiefcyclone'], tape: ['tapeoflastwords'], poultrymeat: ['fowlmeat'], mimicchest: ['chestmimic'],
+  dreamofcindertides: ['dreamsofcindertide'], dock: ['gondolaplatform', 'dock'], orchestration: ['polyphoneorchestration'], pipenemaintenacle: ['pipelinemaintenance'], triptychchest: ['triptychchests'], perilousenclave: ['treasuresofperilousenclave'], soliskinsguide: ['soliskinguide'], threebrothers: ['thethreefratellischallenge'],
+  '\u9f99\u8424\u77f3': ['fluorite'], '\u6682\u661f': ['nova'], '\u590d\u5408\u533a': ['compositeanomalyzone'], '\u68a6\u6784\u5fc3\u5080': ['dreamkernelpuppet'], '\u68a6\u6784\u72d0\u50cf': ['dreamfoxstatue'], '\u68a6\u6784\u7389\u6869': ['dreamjaderootstone']};
+let siteIcons = new Map(), iconNote = '';
+window.WUWA_SITE = l => {
+  siteIcons = new Map();
+  for (const [map, name, file] of l) {
+    const n = plainName(name) || name.trim(), to = n === 'echochallenge' ? [/sanguis/i.test(map) ? 'echochallengeflight' : 'echochallengedancerhacking'] : SITE[n] || [n];
+    for (const k of to) { if (!siteIcons.has(k)) siteIcons.set(k, []); siteIcons.get(k).push([plainName(map), 'data/icons/site/' + file]); }
+  }
+};
+function sitePic(name, pic, d) {
+  const here = plainName(d.name);
+  for (const k of [plainName(name), plainName(name.replace(/\s*\([^)]*\)\s*$/, '')), plainName(name.replace(/\s+[IVX]+\]?$/, '')), '*' + pic.replace(/\.\w+$/, '')]) { const l = siteIcons.get(k); if (k && l) return (l.find(([m]) => m.startsWith(here) || here.startsWith(m)) || l[0])[1]; }
+  return '';
+}
+function picOf(e, d) { const n = String(e.UnlockMarkPic || ''), own = ownPic(String(e.MarkTitle), n) || sitePic(String(e.MarkTitle), n, d); if (own) return own; return /^[\w.-]+\.png$/.test(n) ? 'data/icons/' + n : e.Icon && /^[\w./-]+$/.test(e.Icon) ? 'data/icons/' + e.Icon.replace(/\//g, '_') : ''; }
 function picture(src) {
   if (!src) return null; let p = pics.get(src); if (p) return p.c || null; pics.set(src, p = {});
-  const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), k = 96 / Math.max(i.naturalWidth, i.naturalHeight); c.width = c.height = 96; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; const own = src.startsWith('my-icons/'), put = (x, k) => x.drawImage(i, 48 - i.naturalWidth * k / 2, 48 - i.naturalHeight * k / 2, i.naturalWidth * k, i.naturalHeight * k);
+  const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), k = 96 / Math.max(i.naturalWidth, i.naturalHeight); c.width = c.height = 96; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; const own = /^(my-icons|data\/icons\/site)\//.test(src), put = (x, k) => x.drawImage(i, 48 - i.naturalWidth * k / 2, 48 - i.naturalHeight * k / 2, i.naturalWidth * k, i.naturalHeight * k);
     if (own) { /* These bring their own background, so they fill the whole disc or tile. */
       const f = 96 / Math.min(i.naturalWidth, i.naturalHeight), q = p.q = document.createElement('canvas'), y = q.getContext('2d'); q.width = q.height = 96; y.imageSmoothingQuality = 'high'; y.roundRect(0, 0, 96, 96, 15); y.clip(); put(y, f); x.arc(48, 48, 48, 0, 7); x.clip(); put(x, f);
     } else { x.arc(48, 48, 54, 0, 7); x.clip(); put(x, k); }
@@ -882,12 +901,22 @@ async function regions() {
   prepare();
 }
 let stampSeen = '';
+/* Reads the lists of icons again. Says whether they changed. */
+async function icons() {
+  const old = iconNote; iconNote = ''; await fetchNote('data/site-icons.js'); await fetchNote('data/my-icons.js');
+  iconNote = JSON.stringify([[...siteIcons], [...mine]]); return iconNote !== old;
+}
+/* Gives the open map its new icons without moving it. */
+async function remake() {
+  if (!MAP) return; const d = MAP; for (const k in sets) delete sets[k]; if (d.flat) await learnNames();
+  const l = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)); if (MAP !== d) return; sets[d.id] = types = l; markers = types.flatMap(t => t.list); nearest(); refresh();
+}
 async function listen() {
-  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; await regions(); } } catch (e) { say(e.message, 'bad'); }
+  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
   setTimeout(listen, news.busy ? 2000 : 8000);
 }
 async function start() {
-  say('Getting the first map. This page fills in by itself.'); $('where').hidden = true; setOpt('follow', opt.follow); requestAnimationFrame(frame); await fetchNote('data/my-icons.js'); await regions().catch(e => say(e.message, 'bad')); listen();
+  say('Getting the first map. This page fills in by itself.'); $('where').hidden = true; setOpt('follow', opt.follow); requestAnimationFrame(frame); await icons(); await regions().catch(e => say(e.message, 'bad')); listen();
 }
 addEventListener('load', start);
 </script>
