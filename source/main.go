@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 26
+const app = 27
 
 //go:embed page.html
 var page string
@@ -1145,6 +1145,10 @@ func download() error {
 			if err := saveFloors(); err != nil {
 				note("  Underground floors: %v", err)
 				failed += " The underground floors could not be downloaded completely."
+			}
+			if err := saveSpots(); err != nil {
+				note("  Photo list: %v", err)
+				failed += " The list of photos could not be downloaded completely."
 			}
 		}
 	}

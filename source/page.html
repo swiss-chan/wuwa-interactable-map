@@ -49,7 +49,8 @@ button.main{background:var(--gold);border-color:var(--gold);color:#1a1408;font-w
 #status{margin:0 0 8px;color:var(--dim)}#status.ok{color:var(--ok)}#status.bad{color:var(--bad)}
 #zoom{right:12px;bottom:12px;display:flex;flex-direction:column;padding:4px;gap:4px}#zoom button{width:36px;font-size:17px;padding:4px}
 #news{right:12px;top:12px;padding:9px 12px;max-width:300px;color:var(--dim)}#news.bad{color:var(--bad)}#news progress{display:block;width:100%;height:6px;margin-top:7px;accent-color:var(--gold)}
-#pop{width:250px;padding:12px;z-index:6}#pop h3{margin:0 24px 2px 0;font-size:15px;overflow-wrap:anywhere}#pop p{margin:0 0 10px;color:var(--dim)}
+#pop.pic{width:320px}#pop{width:250px;padding:12px;z-index:6}#pop h3{margin:0 24px 2px 0;font-size:15px;overflow-wrap:anywhere}#pop p{margin:0 0 10px;color:var(--dim)}
+.photo{position:relative;aspect-ratio:16/10;margin-bottom:10px;background:#05080d;border-radius:4px;overflow:hidden;display:flex;align-items:center;justify-content:center}.photo.none{aspect-ratio:auto;background:none;justify-content:flex-start}#pop .photo p{margin:0 10px;position:absolute}#pop .photo.none p{margin:0;position:static}.photo img{width:100%;height:100%;object-fit:contain;cursor:zoom-in}.photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}#big{padding:0;border:0;background:none;max-width:96vw;max-height:94vh}#big img{display:block;max-width:96vw;max-height:94vh;border-radius:4px;cursor:zoom-out}
 #pop .x{position:absolute;right:6px;top:6px;padding:1px 8px}#pop .col{display:flex;flex-direction:column;gap:6px}
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:20px;width:min(760px,94vw);max-height:92vh}
 dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog p{margin:0 0 12px;color:var(--dim)}
@@ -102,6 +103,7 @@ dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog
 <div class="box" id="pop" hidden></div>
 <div class="box" id="ask" role="alertdialog" aria-label="Restore progress" hidden><p id="asktext"></p><div class="row"><button class="main" id="askyes">Restore</button><button id="askno">No, start fresh</button></div></div>
 <dialog id="all"><h2>All maps</h2><p id="alltext"></p><div id="alllist"></div><button class="main" id="allclose">Close</button></dialog>
+<dialog id="big" aria-label="Photo"><img alt=""></dialog>
 <dialog id="boxdlg">
   <h2>Where is your minimap?</h2>
   <p>Drag from one side of the minimap to the other so the circle sits on its edge, with the gold arrow in the middle. You only do this once.</p>
@@ -336,7 +338,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 26;
+const APP = 27;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 /* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
@@ -505,7 +507,7 @@ function build(d, b64) {
     if (Array.isArray(e.Locations)) e.Locations.forEach(one);
     if (!pts.length) return;
     let t = by.get(name);
-    if (!t) by.set(name, t = {name, key: e.Key, group: groupOf(e, main), color: colorOf(name), list: [], pic: picOf(e, d)});
+    if (!t) by.set(name, t = {name, key: e.Key, mark: String(e.UnlockMarkPic || '').replace(/\.png$/, ''), group: groupOf(e, main), color: colorOf(name), list: [], pic: picOf(e, d)});
     for (const [rx, ry] of pts) {
       /* Some lists hold places in closed-off areas that are not on this map at all. */
       const x = d.startX + (rx - d.xOff) / 1e4, y = d.startY + (ry - d.yOff) / 1e4; if (x < 0 || y < 0 || x > d.size || y > d.size) continue;
@@ -728,6 +730,11 @@ function paint(c, w, h, v, small) {
     q.px = X(q.m.x); q.py = Y(q.m.y) - r * LIFT; glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.off ? .2 : q.done, q.m.type.pic);
     if (q.m.fl && !level) { const x = q.px - r * .8, y = q.py - r * .7, k = Math.max(4.5, r * .42); c.globalAlpha = q.done ? .35 : 1; c.beginPath(); c.arc(x, y, k, 0, 7); c.fillStyle = '#12324a'; c.fill(); c.lineWidth = 1.2; c.strokeStyle = '#9fd8ff'; c.stroke(); c.beginPath(); c.moveTo(x - k * .5, y - k * .28); c.lineTo(x + k * .5, y - k * .28); c.lineTo(x, y + k * .52); c.closePath(); c.fillStyle = '#9fd8ff'; c.fill(); c.globalAlpha = 1; }
   }
+  /* Auto-collect: a green ring closes around the marker while you stand next to it. */
+  const w8 = nearId && performance.now() - nearSeen < 1500 && (MINI ? byId.get(nearId) : here); if (w8 && w8.id === nearId) {
+    const x = X(w8.x), y = Y(w8.y) - r * LIFT, k = Math.min(1, (performance.now() - nearSince) / HOLD); c.beginPath(); c.arc(x, y, r + 5, 0, 7); c.lineWidth = 6; c.strokeStyle = 'rgba(4,10,8,.7)'; c.stroke();
+    c.beginPath(); c.arc(x, y, r + 5, -Math.PI / 2, -Math.PI / 2 + k * 2 * Math.PI); c.lineWidth = 4; c.lineCap = 'round'; c.strokeStyle = '#35e07f'; c.stroke(); c.lineCap = 'butt';
+  }
   if (me && opt.guide && near) {
     route.forEach((m, i) => { const x = X(m.x) + r * .85, y = Y(m.y) - r * (LIFT + .85); c.beginPath(); c.arc(x, y, 8, 0, 7); c.fillStyle = '#ff2d2d'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = '700 10px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillText(i + 1, x, y + 3.5); c.textAlign = 'left'; });
     /* The name goes under the target, or on the line close to you while the target is out of view. */
@@ -751,7 +758,7 @@ function label(c, s, x, y, z = 12) { c.font = '600 ' + z + 'px "Segoe UI",sans-s
 
 const map = $('map'), mctx = map.getContext('2d'); let hits = [];
 function fit(c, win) { const d = win.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); } c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); return [w, h]; }
-function frame() { if (dirty && MAP) { dirty = false; const [w, h] = fit(map, window); floorBox(); hits = paint(mctx, w, h, view, false); if (popped) place(); } requestAnimationFrame(frame); }
+function frame() { if (nearId) dirty = true; if (dirty && MAP) { dirty = false; const [w, h] = fit(map, window); floorBox(); hits = paint(mctx, w, h, view, false); if (popped) place(); } requestAnimationFrame(frame); }
 /* A new window size keeps the whole region in view, as long as nobody has moved the map yet. */
 let homed = null;
 /* The small button in the corner, or H, leaves only the map. */
@@ -805,12 +812,15 @@ $('zin').onclick = () => zoomAt(1.5, innerWidth / 2, innerHeight / 2); $('zout')
 /* ---------- Popup ---------- */
 const el = (tag, txt, fn, cls) => { const b = document.createElement(tag); if (txt !== undefined) b.textContent = txt; if (fn) b.onclick = fn; if (cls) b.className = cls; return b; };
 function showPop(o) { popped = o; drawPop(); dirty = true; }
-function close() { popped = null; $('pop').hidden = true; }
+function close() { popped = null; photoOn = {}; $('pop').hidden = true; }
+let photoOn = {};
+$('big').onclick = () => $('big').close();
 function drawPop() {
-  const p = $('pop'), m = popped.m, col = el('div', undefined, null, 'col'); p.replaceChildren(); p.hidden = false;
+  const p = $('pop'), m = popped.m, col = el('div', undefined, null, 'col'); p.replaceChildren(); p.hidden = false; p.classList.toggle('pic', !!m);
   const x = el('button', '\u00d7', close, 'x'); x.setAttribute('aria-label', 'Close'); p.append(x);
   if (m) {
     const q = m.fl && floorFor(m.fl); p.append(el('h3', m.type.name), el('p', GROUPS.find(g => g[0] === m.type.group)[1] + (q ? '. Underground: ' + q.area.name + (q.area.many ? ' (' + q.floor.name + ')' : '') : '')));
+    if (popped.m !== photoOn.m) photoOn = {m, box: photoBox(m, src => { $('big').firstChild.src = src; $('big').showModal(); })}; p.append(photoOn.box);
     if (q && (!level || level.floor !== q.floor)) col.append(el('button', 'Show this floor', () => setLevel(q)));
     if (TICK[m.type.group] || m.type.group === 'quests') col.append(el('button', got.has(m.id) ? 'Mark as not collected' : 'Mark as collected', () => { tick(m); drawPop(); }, got.has(m.id) ? '' : 'main'));
     if (TICK[m.type.group] && !got.has(m.id)) col.append(el('button', skips.has(m.id) ? 'Guide me to this again' : 'Skip in the guide', () => { skips.has(m.id) ? unskip(m.id) : leave(m); drawPop(); }));
@@ -822,7 +832,7 @@ function drawPop() {
 }
 function place() {
   const o = popped.m || popped.pin, p = $('pop'), x = (o.x - view.x) * view.s + innerWidth / 2, y = (o.y - view.y) * view.s + innerHeight / 2;
-  p.style.left = Math.max(8, Math.min(innerWidth - 262, x + 20)) + 'px'; p.style.top = Math.max(8, Math.min(innerHeight - p.offsetHeight - 8, y - 20)) + 'px';
+  p.style.left = Math.max(8, Math.min(innerWidth - p.offsetWidth - 8, x + 20)) + 'px'; p.style.top = Math.max(8, Math.min(innerHeight - p.offsetHeight - 8, y - 20)) + 'px';
 }
 /* Name, note and color of a pin. A new one is only kept when it is saved. */
 function editPin(n, fresh) {
@@ -831,7 +841,7 @@ function editPin(n, fresh) {
   const keep = () => { n.name = name.value.trim().slice(0, 60) || 'My pin'; n.note = note.value.trim().slice(0, 1000); n.color = color; if (fresh) pins.push(n); save('wuwa-pins', pins); refresh(); showPop({pin: n}); };
   name.value = n.name; name.maxLength = 60; name.setAttribute('aria-label', 'Name'); note.value = n.note || ''; note.rows = 3; note.maxLength = 1000; note.placeholder = 'Note (optional)'; note.setAttribute('aria-label', 'Note'); paintDots();
   name.onkeydown = e => { if (e.key === 'Enter') keep(); }; row.style.cssText = 'display:flex;gap:6px'; row.append(el('button', 'Save', keep, 'main'), el('button', 'Cancel', () => fresh ? close() : showPop({pin: n})));
-  const col = el('div', undefined, null, 'col'); col.append(name, note, dots, row); p.replaceChildren(el('h3', fresh ? 'New pin' : 'Edit pin'), col); p.hidden = false; place(); name.focus(); name.select();
+  const col = el('div', undefined, null, 'col'); col.append(name, note, dots, row); p.replaceChildren(el('h3', fresh ? 'New pin' : 'Edit pin'), col); p.classList.remove('pic'); p.hidden = false; place(); name.focus(); name.select();
 }
 function tick(m, only) {
   const had = got.has(m.id); if (had && only) return; had ? got.delete(m.id) : got.add(m.id); if (had) calm = m;
@@ -858,7 +868,7 @@ function row(t) {
   const o = el('button', 'Only', () => { on = new Set([t.name]); saveOn(); }, 'only'); o.title = 'Show only ' + t.name; d.append(b, o); return d;
 }
 function refresh() {
-  dirty = miniDirty = setsDue = true; showNext();
+  dirty = miniDirty = setsDue = true; showNext(); if (pip && pip.sift) pip.sift();
   const rail = $('rail'); rail.replaceChildren();
   for (const [id, name] of TABS.map(g => g || ['', ''])) {
     if (!id) { rail.append(document.createElement('hr')); continue; }
@@ -983,6 +993,41 @@ $('placeq').onkeydown = e => {
 document.addEventListener('pointerdown', e => { if (!$('places').hidden && !e.target.closest('#places,#where')) showPlaces(false); }, true);
 document.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => setOpt(b.dataset.opt, !opt[b.dataset.opt]));
 
+/* ---------- Photos ---------- */
+/* The official map has a photo of the place of nearly every marker. Its number for a marker is found by kind and place; the program then gets the photo. */
+const spotNotes = {}, photoSeen = new Map();
+window.WUWA_SPOTS = (state, o) => { spotNotes[state] = Object.entries(o).flatMap(([t, l]) => { const key = t.replace(/\u00b7/g, '_'), name = EN[key] || picNames[key] || '', group = name && groupOf({MarkTitle: name}, false); return l.map(([x, y, id]) => ({key, name, group, x, y, id})); }); };
+async function officialId(m, d) {
+  const s = stateOf(d), [ox, oy] = shiftOf(d); if (!Object.keys(picNames).length) await learnNames();
+  if (!spotNotes[s]) await fetchNote('data/photos/spots-' + s + '.js'); if (!spotNotes[s]) return null;
+  let same = null, a = 15, like = null, b = 8, any = null, c = 3;
+  for (const q of spotNotes[s]) {
+    const g = Math.hypot(q.x + ox - m.x, q.y + oy - m.y); if (g >= 15) continue;
+    if (q.key === m.type.key || q.key === m.type.mark || q.name === m.type.name) { if (g < a) { a = g; same = q; } } else if (TICK[m.type.group] && q.group === m.type.group && g < b) { b = g; like = q; } else if (!q.name && g < c) { c = g; any = q; }
+  }
+  return (same || like || any || {id: ''}).id;
+}
+/* {pics}, or {why} there is none. Only a sure answer is remembered. */
+function photosOf(m) {
+  const old = photoSeen.get(m.id); if (old) return old; const d = MAP;
+  const p = (async () => {
+    const no = why => { photoSeen.delete(m.id); return {why}; }, at = n => new URL('data/photos/' + id + '-' + n + '.webp', location.href).href, id = await officialId(m, d);
+    if (id === null) return no(news.busy ? 'The list of photos is still downloading. Try again in a minute.' : 'The list of photos is not here yet. Open WuWa Map again.'); if (!id) return {why: 'There is no photo of this one.'};
+    let n = -1; if (news.door) try { const a = await fetch('http://127.0.0.1:' + news.door.port + '/' + news.door.key + '/photo', {method: 'POST', body: id}); if (a.ok) n = +await a.text(); } catch (e) {}
+    /* Without the program, a photo that was seen before is still here. */
+    if (n < 0) n = await new Promise(ok => { const i = new Image(); i.onload = () => ok(1); i.onerror = () => ok(-1); i.src = at(1); });
+    return n < 0 ? no('The photo could not be loaded. Check your connection.') : n ? {pics: Array.from({length: n}, (_, i) => at(i + 1))} : {why: 'There is no photo of this one.'};
+  })(); photoSeen.set(m.id, p); return p;
+}
+/* Fills a box with the photos of a marker. A click on it calls big, and a button leads to the next one. */
+function photoBox(m, big) {
+  const box = el('div', undefined, null, 'photo'), note = el('p', 'Loading the photo\u2026'); box.append(note);
+  photosOf(m).then(o => {
+    if (o.why) { note.textContent = o.why; box.classList.add('none'); return; } let k = 0; const i = document.createElement('img'), next = el('button', '', () => { k = (k + 1) % o.pics.length; put(); }), put = () => { i.src = o.pics[k]; next.textContent = k + 1 + ' / ' + o.pics.length; };
+    i.alt = 'Where to find this ' + m.type.name; if (big) i.onclick = () => big(i.src); i.onload = () => note.remove(); i.onerror = () => { i.remove(); next.remove(); note.textContent = 'The photo could not be shown.'; box.append(note); box.classList.add('none'); photoSeen.delete(m.id); }; put(); box.append(i); if (o.pics.length > 1) box.append(next);
+  }); return box;
+}
+
 /* ---------- Which browser ---------- */
 /* Every browser keeps its own progress. So a move sends everything along, by way of the program. */
 let wish = load('wuwa-browser', null), wishKey = '', wishTries = 0, moved = null;
@@ -1054,7 +1099,7 @@ function restore() {
 /* ---------- Tracking: find the minimap's picture on the big map ---------- */
 const video = document.createElement('video'); video.muted = true; video.playsInline = true;
 const crop = document.createElement('canvas'), cctx = crop.getContext('2d', {willReadFrequently: true}); crop.width = crop.height = 128;
-let stream = null, ring = load('wuwa-ring', null), dia = 0, mode = 'off', busy = false, turn = 0, ticks = 0, lostAt = 0, tries = 0, speed = {x: 0, y: 0}, lastScore = 0, log = [], maybe = null, foundAt = 0, nearId = null, nearSince = 0, order = [], pool = [], usual = 0, arrowSeen = false, waitFrom = 0, hidden = false, seekAt = 0, goneAt = 0, steady = 0, peekAt = 0, lastSpot = null, soon = [], panned = false, skip = [], lastSave = 0;
+let stream = null, ring = load('wuwa-ring', null), dia = 0, mode = 'off', busy = false, turn = 0, ticks = 0, lostAt = 0, tries = 0, speed = {x: 0, y: 0}, lastScore = 0, log = [], maybe = null, foundAt = 0, nearId = null, nearSince = 0, nearSeen = 0, order = [], pool = [], usual = 0, arrowSeen = false, waitFrom = 0, hidden = false, seekAt = 0, goneAt = 0, steady = 0, peekAt = 0, lastSpot = null, soon = [], panned = false, skip = [], lastSave = 0;
 if (on) on = new Set(on);
 if (ring && !ring.hand) ring = null;
 const looks = {};
@@ -1259,11 +1304,14 @@ function plan(left) {
 }
 /* What the guide leads to, next to its buttons. */
 function showNext() { const g = me && opt.guide && near; $('next').hidden = !g && !past.length; $('nexttext').textContent = g ? near.type.name + ', ' + far(near) + deep(near) : ''; $('nextgot').hidden = $('nextskip').hidden = !g; $('undo').disabled = !past.length; }
+const HOLD = 3000; /* how long Auto-collect waits next to a marker */
 function auto() {
   /* One that was just taken back is left alone until you walk away from it. */
   if (calm && gap(calm) > 15) calm = null;
   if (!opt.auto || !here || calm && here.id === calm.id || gap(here) > 5) { nearId = null; return; }
-  if (nearId !== here.id) { nearId = here.id; nearSince = performance.now(); } else if (performance.now() - nearSince > 3000) { say('Collected: ' + here.type.name, 'ok'); nearId = null; tick(here, true); }
+  /* The time only counts while you are being tracked. */
+  const now = performance.now(), gone = now - nearSeen > 1500; nearSeen = now;
+  if (nearId !== here.id || gone) { nearId = here.id; nearSince = now; } else if (now - nearSince > HOLD) { say('Collected: ' + here.type.name, 'ok'); nearId = null; tick(here, true); }
 }
 
 /* ---------- Miniplayer ---------- */
@@ -1290,11 +1338,12 @@ function attach(key) {
   const w = {remote: true, key, at: Date.now(), closed: false, close() { post({to: 'mini', key, bye: true}); w.closed = true; miniGone(); }}; pip = w; setsDue = true; $('mini').textContent = 'Close miniplayer'; drawMini();
 }
 /* What the buttons of the miniplayer do. In its own window they are passed on to the map. */
-const ACTS = {got: () => { if (near) tick(near, true); }, skip: () => { if (near) leave(near); }, undo: () => undo(), tick: id => { const m = markers.find(m => m.id === id); if (m) tick(m); }, floor: key => setLevel(key ? floorFor(key) : null)};
+const ACTS = {got: () => { if (near) tick(near, true); }, skip: () => { if (near) leave(near); }, undo: () => undo(), tick: id => { const m = markers.find(m => m.id === id); if (m) tick(m); }, floor: key => setLevel(key ? floorFor(key) : null),
+  show: a => { a.names.forEach(n => a.yes ? on.add(n) : on.delete(n)); saveOn(); }, only: n => { on = new Set([n]); saveOn(); }, use: a => { const f = (a.own ? filters : READY).find(f => f.name === a.name); if (f) useFilter(f); }};
 const act = (n, a) => MINI ? post({to: 'map', key: miniKey, act: n, a}) : ACTS[n](a);
 function tellMini() {
-  if (setsDue) { setsDue = false; post({to: 'mini', key: pip.key, sets: {got: [...got], on: [...on], skips: [...skips], pins}}); }
-  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt});
+  if (setsDue) { setsDue = false; post({to: 'mini', key: pip.key, sets: {got: [...got], on: [...on], skips: [...skips], pins, filters, using}}); }
+  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt, door: news.door, busy: news.busy, dwell: nearId && [nearId, performance.now() - nearSince, performance.now() - nearSeen]});
 }
 if (link && !MINI) link.onmessage = e => {
   const m = e.data; if (!m || m.to !== 'map') return; const mine = pip && pip.remote && pip.key === m.key;
@@ -1311,7 +1360,7 @@ function startMini() {
   const away = document.createElement('section'); away.style.display = 'none'; away.append(...document.body.childNodes); document.querySelectorAll('style').forEach(e => e.remove()); document.body.replaceChildren(away); miniInto(window);
   pip.s.textContent = 'Waiting for the map\u2026'; link.onmessage = e => {
     const m = e.data; if (!m || m.to !== 'mini' || m.key !== miniKey) return; heard = Date.now(); if (m.bye) return close2(); if (m.again) { reloading = true; return location.reload(); }
-    if (m.sets) { got = new Set(m.sets.got); on = new Set(m.sets.on); skips = new Set(m.sets.skips); pins = m.sets.pins; miniDirty = true; return; } miniNews = m; takeNews();
+    if (m.sets) { got = new Set(m.sets.got); on = new Set(m.sets.on); skips = new Set(m.sets.skips); pins = m.sets.pins; filters = m.sets.filters; using = m.sets.using; miniDirty = true; if (pip.sift) pip.sift(); return; } miniNews = m; takeNews();
   };
   addEventListener('pagehide', () => { if (!reloading) post({to: 'map', key: miniKey, gone: true}); }); const born = Date.now(), hello = () => { if (!heard) { post({to: 'map', key: miniKey, hello: true}); if (Date.now() - born > 12000) pip.s.textContent = 'Open the miniplayer from the map.'; } else post({to: 'map', key: miniKey, here: true}); };
   hello(); setInterval(hello, 400);
@@ -1328,7 +1377,7 @@ async function takeNews() {
         if (d.flat && !Object.keys(picNames).length) await learnNames(); if (!sets[d.id]) sets[d.id] = await made(d);
         MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); byId = new Map(markers.map(q => [q.id, q])); tiles.clear(); shapes(d);
       }
-      me = m.me; heading = m.heading; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; drawMini();
+      me = m.me; heading = m.heading; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; news.door = m.door; news.busy = m.busy; nearId = m.dwell && m.dwell[0]; if (nearId) { nearSince = performance.now() - m.dwell[1]; nearSeen = performance.now() - m.dwell[2]; } drawMini();
     }
   } catch (e) { pip.s.textContent = 'The miniplayer could not open this map: ' + e.message; } miniBusy = false;
 }
@@ -1340,9 +1389,28 @@ $('mini').onclick = async () => {
 };
 function miniInto(w) {
   const d = w.document, st = d.createElement('style');
-  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}canvas.drag{cursor:grabbing}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
-  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button');
-  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, o, i); bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, bk);
+  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}#card,#sift{position:fixed;z-index:2;display:block;background:#111824;border:1px solid #2a3546;border-radius:6px}#card[hidden],#sift[hidden]{display:none}#card{left:6px;right:6px;bottom:6px;padding:8px}#card div,#sift div{padding:0;background:none}#card .top,#sift .top{flex-wrap:nowrap;align-items:flex-start;margin-bottom:7px}#card .top span,#sift .top span{flex:1;font-weight:600;white-space:normal}#card .photo{position:relative;height:min(56vw,calc(100vh - 100px));margin-bottom:7px;background:#05080d;border-radius:4px;overflow:hidden;justify-content:center}#card .photo.none{height:auto;background:none;justify-content:flex-start}#card p{margin:0;color:#93a0b3}#card .photo:not(.none) p{position:absolute}#card img{width:100%;height:100%;object-fit:contain}#card .photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}.main{background:#e3bd6c;border-color:#e3bd6c;color:#141a24;font-weight:600}#card .main,#card .wide{width:100%}#sift{inset:6px;padding:8px 0 8px 8px;flex-direction:column}#sift:not([hidden]){display:flex}#sift .top{padding-right:8px;width:100%;box-sizing:border-box}#sift .all{flex:1;min-height:0;width:100%;overflow:auto;display:block;scrollbar-width:thin;scrollbar-color:#2a3546 transparent}#sift .sets{margin-bottom:4px}#sift button[aria-pressed=true]{border-color:#e3bd6c}#sift .head{margin:9px 8px 4px 0;color:#93a0b3}#sift .head b{flex:1;font-weight:600}#sift .head button{padding:1px 8px}#sift .row{flex-wrap:nowrap;margin:0 8px 3px 0}#sift .t{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px}#sift .t:not([aria-pressed=true]){opacity:.5}#sift .t canvas{flex:none;width:22px;height:22px;cursor:pointer}#sift .t span{flex:1}#sift em{font-style:normal;color:#93a0b3;font-size:12px}canvas.drag{cursor:grabbing}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
+  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button'), fi = d.createElement('button'), card = d.createElement('div'), sift = d.createElement('div');
+  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, fi, o, i);
+  card.id = 'card'; sift.id = 'sift'; card.hidden = sift.hidden = true; fi.textContent = 'Filter'; fi.onclick = () => { cardOff(); sift.hidden = false; w.sift(); }; bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, bk, card, sift);
+  /* A click on a marker shows its photo, and only the button marks it. */
+  const top = (t, off) => { const q = el('div', undefined, null, 'top'), n = el('span', t), x = el('button', '\u00d7', off); x.setAttribute('aria-label', 'Close'); q.append(n, x); return [q, n]; };
+  const cardOff = () => { card.hidden = true; card.replaceChildren(); w.cd = null; }, cardOn = m => {
+    const [q, n] = top('', cardOff), can = TICK[m.type.group] || m.type.group === 'quests', g = el('button', '', () => { act('tick', m.id); cardOff(); }); sift.hidden = true;
+    card.replaceChildren(q, photoBox(m)); if (can) card.append(g); card.hidden = false; w.cd = {m, map: MAP.id, show() { const t = m.type.name + (me ? ', ' + far(m) + deep(m) : ''), have = got.has(m.id); if (n.textContent !== t) n.textContent = t; g.textContent = have ? 'Mark as not collected' : 'Mark as collected'; g.className = have ? 'wide' : 'main'; }}; w.cd.show();
+  };
+  w.off = cardOff;
+  w.sift = () => {
+    if (sift.hidden || !MAP) return; const at = sift.lastChild ? sift.lastChild.scrollTop : 0, all = el('div', undefined, null, 'all'), sets = el('div', undefined, null, 'sets'), [q] = top('Show on the map', () => { sift.hidden = true; sift.replaceChildren(); });
+    const press = (e, yes) => { e.setAttribute('aria-pressed', yes); return e; };
+    for (const [l, own] of [[READY, false], [filters, true]]) for (const f of l) sets.append(press(el('button', f.name, () => act('use', {name: f.name, own})), !!using && using.name === f.name && !!using.own === own)); all.append(sets);
+    for (const [g, name] of GROUPS) {
+      const l = types.filter(t => t.group === g); if (!l.length) continue; const h = el('div', undefined, null, 'head'), names = l.map(t => t.name); h.append(el('b', name), el('button', 'All', () => act('show', {names, yes: true})), el('button', 'None', () => act('show', {names, yes: false}))); all.append(h);
+      for (const t of l) { const line = el('div', undefined, null, 'row'), y = on.has(t.name), z = press(el('button', undefined, () => act('show', {names: [t.name], yes: !y}), 't'), y), only = el('button', 'Only', () => act('only', t.name), 'only'); only.title = 'Show only ' + t.name; z.append(icon(t), el('span', t.name), el('em', TICK[g] ? doneIn(t) + '/' + t.list.length : t.list.length)); line.append(z, only); all.append(line); }
+    }
+    sift.replaceChildren(q, all); all.scrollTop = at;
+  };
+  const spin = () => { if (pip !== w || w.closed) return; if (nearId) drawMini(); w.requestAnimationFrame(spin); }; w.requestAnimationFrame(spin);
   const bareMini = yes => { b.hidden = yes; ey.innerHTML = eye(!yes); ey.title = yes ? 'Show controls' : 'Hide controls'; ey.setAttribute('aria-label', ey.title); }; bareMini(!!load('wuwa-minibare', false));
   ey.onclick = () => { bareMini(!b.hidden); save('wuwa-minibare', b.hidden); drawMini(); }; sk.onclick = () => act('skip'); un.onclick = () => act('undo'); fb.onclick = () => { const l = miniCaves(), f = l.flatMap(a => a.floors.map(floor => ({area: a, floor}))), n = level ? f.findIndex(q => q.floor === level.floor) + 1 : 0; act('floor', f[n] ? f[n].floor.key : null); drawMini(); };
   /* Without a position it shows what the map shows, until it is moved or zoomed itself. */
@@ -1359,13 +1427,14 @@ function miniInto(w) {
   };
   c.onpointerup = c.onpointercancel = e => { if (grab && e.pointerId === grab.id) { grab = null; c.classList.remove('drag'); } };
   o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => act('got'); c.onwheel = e => { e.preventDefault(); if (e.deltaY) z(e.deltaY < 0 ? 1.15 : 1 / 1.15, e); };
-  c.onclick = e => { if (slid) { slid = false; return; } const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m && TICK[q.m.type.group]) act('tick', q.m.id); };
+  c.onclick = e => { if (slid) { slid = false; return; } const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m) cardOn(q.m); else cardOff(); };
   w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; w.bk = bk; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
 };
 /* The caves the miniplayer can switch to: the open one, and those below you. */
 function miniCaves() { const p = me || view, l = below(p.x, p.y, me ? 40 : 60); if (level && !l.includes(level.area)) l.unshift(level.area); return l; }
 function drawMini() {
   if (pip && pip.closed) miniGone(); if (!pip || !MAP) return; miniDirty = false; if (!MINI && me && document.hidden) leaveCheck(me.x, me.y, 60); if (pip.remote) return tellMini(); if (miniAt && miniAt.id !== MAP.id) { miniAt = null; miniS = load('wuwa-minizoom', 1.6); } pip.bk.hidden = !miniAt; pip.bk.textContent = me ? 'Back to me' : 'Back'; const cl = miniCaves(); pip.fb.hidden = !cl.length; pip.fb.textContent = level ? level.floor.name : 'Surface'; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, miniAt ? {x: miniAt.x, y: miniAt.y, s: miniS} : me ? {x: me.x, y: me.y, s: miniS} : {...view}, true);
+  if (pip.cd) { if (pip.cd.map === MAP.id) pip.cd.show(); else pip.off(); } if (pip.seen !== MAP.id) { pip.seen = MAP.id; pip.sift(); }
   pip.k.disabled = pip.sk.disabled = !near; pip.un.disabled = !past.length;
   pip.s.textContent = near ? near.type.name + ', ' + far(near) + deep(near) : me ? 'Nothing left nearby' : 'Waiting for your position';
 }

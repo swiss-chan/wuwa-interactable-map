@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -167,7 +168,7 @@ func openDoor() {
 	}
 	door = &doorNote{l.Addr().(*net.TCPAddr).Port, hex.EncodeToString(k)}
 	key, host := door.Key, l.Addr().String()
-	s := &http.Server{ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := &http.Server{ReadTimeout: 15 * time.Second, WriteTimeout: 90 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || !strings.HasPrefix(r.URL.Path, "/"+key) {
 			http.Error(w, "", http.StatusNotFound)
 			return
@@ -189,6 +190,15 @@ func openDoor() {
 			}
 			io.WriteString(w, "ok")
 			openMap()
+			return
+		}
+		if err == nil && r.URL.Path == "/"+key+"/photo" {
+			n, err := photos(string(bytes.TrimSpace(b)))
+			if err != nil {
+				http.Error(w, "", http.StatusBadGateway)
+				return
+			}
+			fmt.Fprint(w, n)
 			return
 		}
 		if err != nil || r.URL.Path != "/"+key || !keep(bytes.TrimSpace(b), time.Now()) {
