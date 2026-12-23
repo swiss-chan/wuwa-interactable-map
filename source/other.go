@@ -34,6 +34,11 @@ func restart(me string) error {
 	c.Stdout = os.Stdout
 	return c.Start()
 }
-func openMap() { fmt.Println("OPEN", filepath.Join(home, "wuwa-map.html")) }
+func openMap() {
+	browsers = []browser{{"Brave", "/x/brave.exe"}, {"Mozilla Firefox", "/x/firefox.exe"}}
+	b := pickBrowser("/x/firefox.exe", usedBefore)[0]
+	using = b.Name
+	fmt.Println("OPEN", b.Name, filepath.Join(home, "wuwa-map.html"))
+}
 
 func downloads() string { return os.Getenv("WUWA_TEST_DOWNLOADS") }

@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 21
+const app = 22
 
 //go:embed page.html
 var page string
@@ -56,6 +56,9 @@ func note(f string, a ...any) {
 	}
 }
 
+// Whether the map was opened on this computer before this version kept track of the browser.
+var usedBefore bool
+
 func main() {
 	where := os.Getenv("LOCALAPPDATA")
 	if where == "" {
@@ -69,7 +72,8 @@ func main() {
 	}
 	updated := len(os.Args) > 1 && os.Args[1] == "--updated"
 	mine := claim(updated)
-	if !mine { // Another copy is downloading already. Just show the map.
+	if !mine {
+		usedBefore = true // Another copy is downloading already. Just show the map.
 		openMap()
 		opening.Wait()
 		return
@@ -90,6 +94,7 @@ func main() {
 		}
 	}()
 	file := filepath.Join(home, "wuwa-map.html")
+	usedBefore = exists(file)
 	if old, _ := os.ReadFile(file); string(old) != page {
 		if err := put(file, []byte(page)); err != nil {
 			tellUser("WuWa Map could not save its page: " + err.Error())
@@ -112,6 +117,7 @@ func main() {
 	rows = own
 	if !updated {
 		openMap()
+		tell("Checking for new maps", 0, true, "", true)
 		if update(me) {
 			return
 		}
@@ -214,16 +220,18 @@ func put(path string, b []byte) (err error) {
 }
 
 type note1 struct {
-	App    int       `json:"app"`
-	Busy   bool      `json:"busy"`
-	Pct    int       `json:"pct"`
-	At     int64     `json:"at"`
-	Stamp  string    `json:"stamp"`
-	Text   string    `json:"text"`
-	Error  string    `json:"error"`
-	Keeps  string    `json:"keeps"`
-	Floors string    `json:"floors"`
-	Door   *doorNote `json:"door,omitempty"`
+	App      int       `json:"app"`
+	Busy     bool      `json:"busy"`
+	Pct      int       `json:"pct"`
+	At       int64     `json:"at"`
+	Stamp    string    `json:"stamp"`
+	Text     string    `json:"text"`
+	Error    string    `json:"error"`
+	Keeps    string    `json:"keeps"`
+	Floors   string    `json:"floors"`
+	Door     *doorNote `json:"door,omitempty"`
+	Browsers []string  `json:"browsers,omitempty"`
+	Browser  string    `json:"browser"`
 }
 
 // Leaves a note for the page about how far the download is.
@@ -232,7 +240,7 @@ func tell(text string, pct int, busy bool, bad string, now bool) {
 		return
 	}
 	lastTell = time.Now()
-	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad, keeps, floorsAt, door})
+	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad, keeps, floorsAt, door, browserNames(), using})
 	put(filepath.Join(data, "status.js"), []byte("WUWA_STATUS("+string(b)+");"))
 }
 

@@ -52,9 +52,10 @@ func claim(wait bool) bool {
 // Starts the new version once this one is about to close.
 func restart(me string) error { return exec.Command(me, "--updated").Start() }
 
-func bravePath(root syscall.Handle) string {
+// Reads the text of a registry key. An empty name reads its default value.
+func regText(root syscall.Handle, path string) string {
 	var k syscall.Handle
-	p, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\CurrentVersion\App Paths\brave.exe`)
+	p, _ := syscall.UTF16PtrFromString(path)
 	if syscall.RegOpenKeyEx(root, p, 0, syscall.KEY_READ, &k) != nil {
 		return ""
 	}
@@ -62,25 +63,94 @@ func bravePath(root syscall.Handle) string {
 	var kind uint32
 	b := make([]uint16, 1024)
 	n := uint32(len(b)*2 - 2)
-	if syscall.RegQueryValueEx(k, nil, nil, &kind, (*byte)(unsafe.Pointer(&b[0])), &n) != nil || kind != syscall.REG_SZ {
+	if syscall.RegQueryValueEx(k, nil, nil, &kind, (*byte)(unsafe.Pointer(&b[0])), &n) != nil || kind != syscall.REG_SZ && kind != syscall.REG_EXPAND_SZ {
 		return ""
 	}
-	return strings.Trim(syscall.UTF16ToString(b), `"`)
+	return syscall.UTF16ToString(b)
 }
 
-// Opens the page in Brave, or in the usual browser.
+// The program in a command such as "C:\\...\\firefox.exe" -osint -url "%1".
+func exeOf(command string) string {
+	command = strings.TrimSpace(command)
+	if strings.HasPrefix(command, `"`) {
+		command, _, _ = strings.Cut(command[1:], `"`)
+	} else if i := strings.Index(strings.ToLower(command), ".exe"); i > 0 {
+		command = command[:i+4]
+	}
+	if command == "" || !exists(command) {
+		return ""
+	}
+	return command
+}
+
+// Every browser that told Windows it is one.
+func findBrowsers() (out []browser) {
+	seen := map[string]bool{}
+	add := func(name, exe string) {
+		if k := strings.ToLower(exe); exe != "" && !seen[k] && !strings.HasSuffix(k, "iexplore.exe") {
+			seen[k] = true
+			out = append(out, browser{name, exe})
+		}
+	}
+	for _, root := range []syscall.Handle{syscall.HKEY_CURRENT_USER, syscall.HKEY_LOCAL_MACHINE} {
+		const list = `Software\Clients\StartMenuInternet`
+		var k syscall.Handle
+		p, _ := syscall.UTF16PtrFromString(list)
+		if syscall.RegOpenKeyEx(root, p, 0, syscall.KEY_READ, &k) != nil {
+			continue
+		}
+		for i := uint32(0); i < 100; i++ {
+			b := make([]uint16, 256)
+			n := uint32(len(b))
+			if syscall.RegEnumKeyEx(k, i, &b[0], &n, nil, nil, nil, nil) != nil {
+				break
+			}
+			id := syscall.UTF16ToString(b)
+			name := strings.TrimSpace(regText(root, list+`\`+id))
+			if name == "" || strings.HasPrefix(name, "@") {
+				name = id
+			}
+			add(name, exeOf(regText(root, list+`\`+id+`\shell\open\command`)))
+		}
+		syscall.RegCloseKey(k)
+		add("Brave", exeOf(regText(root, `Software\Microsoft\Windows\CurrentVersion\App Paths\brave.exe`)))
+	}
+	for _, d := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
+		add("Brave", exeOf(filepath.Join(os.Getenv(d), `BraveSoftware\Brave-Browser\Application\brave.exe`)))
+	}
+	return
+}
+
+// The browser that Windows opens web links with.
+func usualBrowser() string {
+	b := make([]uint16, 1024)
+	n := uint32(len(b))
+	r, _, _ := syscall.NewLazyDLL("shlwapi.dll").NewProc("AssocQueryStringW").Call(0, 2, wide("https"), wide("open"), uintptr(unsafe.Pointer(&b[0])), uintptr(unsafe.Pointer(&n)))
+	if r != 0 {
+		return ""
+	}
+	exe := syscall.UTF16ToString(b)
+	if !exists(exe) || strings.EqualFold(filepath.Base(exe), "OpenWith.exe") || strings.EqualFold(filepath.Base(exe), "LaunchWinApp.exe") {
+		return ""
+	}
+	return exe
+}
+
+// Opens the page in the chosen browser, or the usual one, in a window of its own where the browser can do that.
 func openMap() {
 	file := filepath.Join(home, "wuwa-map.html")
 	link := (&url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(file)}).String()
-	tries := []string{bravePath(syscall.HKEY_CURRENT_USER), bravePath(syscall.HKEY_LOCAL_MACHINE)}
-	for _, d := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
-		tries = append(tries, filepath.Join(os.Getenv(d), `BraveSoftware\Brave-Browser\Application\brave.exe`))
-	}
+	browsers = findBrowsers()
 	before := mapWindows()
-	for _, b := range tries {
-		if b != "" && exists(b) && exec.Command(b, "--start-maximized", "--app="+link).Start() == nil {
-			opening.Add(1)
-			go fillScreen(before)
+	for _, b := range pickBrowser(usualBrowser(), usedBefore) {
+		args, own := openWith(b.Exe, link)
+		if exec.Command(b.Exe, args...).Start() == nil {
+			using = b.Name
+			note("Opened in %s.", b.Name)
+			if own {
+				opening.Add(1)
+				go fillScreen(before)
+			}
 			return
 		}
 	}
@@ -89,24 +159,23 @@ func openMap() {
 	}
 }
 
-// The windows of Brave that show the map, open or still opening.
+// The browser windows that show the map, open or still opening.
 func mapWindows() map[uintptr]bool {
 	out := map[uintptr]bool{}
-	class := wide("Chrome_WidgetWin_1")
 	for w := uintptr(0); len(out) < 100; {
-		if w, _, _ = user.NewProc("FindWindowExW").Call(0, w, class, 0); w == 0 {
+		if w, _, _ = user.NewProc("FindWindowExW").Call(0, w, 0, 0); w == 0 {
 			break
 		}
 		t := make([]uint16, 200)
 		user.NewProc("GetWindowTextW").Call(w, uintptr(unsafe.Pointer(&t[0])), uintptr(len(t)))
-		if v, _, _ := user.NewProc("IsWindowVisible").Call(w); v != 0 && strings.Contains(syscall.UTF16ToString(t), "WuWa map") {
+		if v, _, _ := user.NewProc("IsWindowVisible").Call(w); v != 0 && strings.HasPrefix(syscall.UTF16ToString(t), "WuWa map") {
 			out[w] = true
 		}
 	}
 	return out
 }
 
-// Makes the window that just opened as large as its screen. Brave ignores the wish for that when it is already running.
+// Makes the window that just opened as large as its screen. A browser that is already running ignores the wish for that.
 func fillScreen(before map[uintptr]bool) {
 	defer opening.Done()
 	for i := 0; i < 80; i++ {

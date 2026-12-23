@@ -168,7 +168,7 @@ func openDoor() {
 	door = &doorNote{l.Addr().(*net.TCPAddr).Port, hex.EncodeToString(k)}
 	key, host := door.Key, l.Addr().String()
 	s := &http.Server{ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != host || r.URL.Path != "/"+key {
+		if r.Host != host || !strings.HasPrefix(r.URL.Path, "/"+key) {
 			http.Error(w, "", http.StatusNotFound)
 			return
 		}
@@ -180,7 +180,18 @@ func openDoor() {
 			return
 		}
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 20<<20))
-		if err != nil || !keep(bytes.TrimSpace(b), time.Now()) {
+		if err == nil && r.URL.Path == "/"+key+"/browser" {
+			opening.Add(1) // The program stays until this is done.
+			defer opening.Done()
+			if !changeBrowser(b) {
+				http.Error(w, "", http.StatusBadRequest)
+				return
+			}
+			io.WriteString(w, "ok")
+			openMap()
+			return
+		}
+		if err != nil || r.URL.Path != "/"+key || !keep(bytes.TrimSpace(b), time.Now()) {
 			http.Error(w, "", http.StatusBadRequest)
 			return
 		}
@@ -200,7 +211,7 @@ func waitForPage() {
 	}
 	select {
 	case <-gotOne:
-		time.Sleep(300 * time.Millisecond) // Lets the answer reach the page.
+		time.Sleep(time.Second) // Lets the answer reach the page.
 	case <-time.After(40 * time.Second):
 	}
 	door = nil
