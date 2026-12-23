@@ -12,6 +12,9 @@ import (
 	"unsafe"
 )
 
+// Whether the map has a window without tabs.
+var ownWindow bool
+
 var (
 	kernel = syscall.NewLazyDLL("kernel32.dll")
 	user   = syscall.NewLazyDLL("user32.dll")
@@ -32,6 +35,8 @@ func wide(s string) uintptr {
 func tellUser(s string) { user.NewProc("MessageBoxW").Call(0, wide(s), wide("WuWa Map"), 0x30) }
 
 // Only one copy downloads at a time. The .bat versions use the same name.
+var lock uintptr
+
 func claim(wait bool) bool {
 	for i := 0; ; i++ {
 		h, _, err := kernel.NewProc("CreateMutexW").Call(0, 1, wide("WuWaMapDownload"))
@@ -39,13 +44,22 @@ func claim(wait bool) bool {
 			return true
 		}
 		if err != syscall.ERROR_ALREADY_EXISTS {
-			return true // Windows gives it back when the program ends.
+			lock = h
+			return true
 		}
 		kernel.NewProc("CloseHandle").Call(h)
 		if !wait || i > 100 {
 			return false
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// Lets the next copy download, while this one stays for the miniplayer.
+func release() {
+	if lock != 0 {
+		kernel.NewProc("CloseHandle").Call(lock)
+		lock = 0
 	}
 }
 
@@ -145,7 +159,7 @@ func openMap() {
 	for _, b := range pickBrowser(usualBrowser(), usedBefore) {
 		args, own := openWith(b.Exe, link)
 		if exec.Command(b.Exe, args...).Start() == nil {
-			using = b.Name
+			using, ownWindow = b.Name, len(args) == 2 && strings.HasPrefix(args[1], "--app=")
 			note("Opened in %s.", b.Name)
 			if own {
 				opening.Add(1)
@@ -159,18 +173,20 @@ func openMap() {
 	}
 }
 
+// After an update the map is open already. This only finds out in which browser, by choosing the same way.
+func knowMap() {
+	browsers = findBrowsers()
+	if order := pickBrowser(usualBrowser(), usedBefore); len(order) > 0 {
+		args, _ := openWith(order[0].Exe, "x")
+		using, ownWindow = order[0].Name, len(args) == 2 && strings.HasPrefix(args[1], "--app=")
+	}
+}
+
 // The browser windows that show the map, open or still opening.
 func mapWindows() map[uintptr]bool {
 	out := map[uintptr]bool{}
-	for w := uintptr(0); len(out) < 100; {
-		if w, _, _ = user.NewProc("FindWindowExW").Call(0, w, 0, 0); w == 0 {
-			break
-		}
-		t := make([]uint16, 200)
-		user.NewProc("GetWindowTextW").Call(w, uintptr(unsafe.Pointer(&t[0])), uintptr(len(t)))
-		if v, _, _ := user.NewProc("IsWindowVisible").Call(w); v != 0 && strings.HasPrefix(syscall.UTF16ToString(t), "WuWa map") {
-			out[w] = true
-		}
+	for w := range titled(mapTitle) {
+		out[w] = true
 	}
 	return out
 }

@@ -196,23 +196,12 @@ func openDoor() {
 			return
 		}
 		io.WriteString(w, "ok")
+		showBackups()
+		tellAgain()
 		select {
 		case gotOne <- true:
 		default:
 		}
 	})}
 	go s.Serve(l)
-}
-
-// Gives the page a little time to bring its progress before the program ends.
-func waitForPage() {
-	if door == nil {
-		return
-	}
-	select {
-	case <-gotOne:
-		time.Sleep(time.Second) // Lets the answer reach the page.
-	case <-time.After(40 * time.Second):
-	}
-	door = nil
 }

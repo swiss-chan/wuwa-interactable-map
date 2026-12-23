@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 22
+const app = 23
 
 //go:embed page.html
 var page string
@@ -79,7 +79,7 @@ func main() {
 		return
 	}
 	defer opening.Wait()
-	logFile, _ = os.Create(filepath.Join(home, "log.txt"))
+	logFile, _ = os.OpenFile(filepath.Join(home, "log.txt"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY|os.O_APPEND, 0o644)
 	note("WuWa Map version %d", app)
 	defer func() {
 		if x := recover(); x != nil {
@@ -113,6 +113,9 @@ func main() {
 	own := rows
 	rows = append(append([]*region{}, own...), official...)
 	saveList()
+	if updated {
+		knowMap()
+	}
 	tell("Checking for new maps", 0, true, "", true)
 	rows = own
 	if !updated {
@@ -123,6 +126,9 @@ func main() {
 		}
 	}
 	openDoor()
+	helping = true
+	left := make(chan bool, 1)
+	go func() { left <- help() }()
 	bad, pct := "", 100
 	if err := download(); err != nil {
 		note("Stopped: %v", err)
@@ -132,7 +138,11 @@ func main() {
 		note("Everything is up to date.%s", failed)
 	}
 	tell("", pct, false, bad, true)
-	waitForPage()
+	release()
+	if <-left {
+		return // A newer copy has taken over.
+	}
+	door, helping = nil, false
 	showBackups()
 	tell("", pct, false, bad, true)
 }
@@ -232,6 +242,23 @@ type note1 struct {
 	Door     *doorNote `json:"door,omitempty"`
 	Browsers []string  `json:"browsers,omitempty"`
 	Browser  string    `json:"browser"`
+	Helper   bool      `json:"helper"`
+}
+
+var (
+	telling sync.Mutex
+	again   func()
+	helping bool // Whether the program is there for the miniplayer.
+)
+
+// Leaves the last note again, with what is new since then.
+func tellAgain() {
+	telling.Lock()
+	f := again
+	telling.Unlock()
+	if f != nil {
+		f()
+	}
 }
 
 // Leaves a note for the page about how far the download is.
@@ -239,8 +266,10 @@ func tell(text string, pct int, busy bool, bad string, now bool) {
 	if !now && time.Since(lastTell) < 1500*time.Millisecond {
 		return
 	}
-	lastTell = time.Now()
-	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad, keeps, floorsAt, door, browserNames(), using})
+	telling.Lock()
+	defer telling.Unlock()
+	lastTell, again = time.Now(), func() { tell(text, pct, busy, bad, true) }
+	b, _ := json.Marshal(note1{app, busy, pct, time.Now().Unix(), stamp, text, bad, keeps, floorsAt, door, browserNames(), using, helping})
 	put(filepath.Join(data, "status.js"), []byte("WUWA_STATUS("+string(b)+");"))
 }
 

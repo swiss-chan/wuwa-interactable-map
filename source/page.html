@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WuWa map</title>
+<script>if (location.hash === '#mini') document.title = 'WuWa miniplayer';</script>
 <link rel="icon" href="data:image/png;base64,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">
 <style>
 html{color-scheme:dark;scrollbar-color:#3a475c #111824}
@@ -334,10 +335,12 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 22;
+const APP = 23;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
+/* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
+const MINI = location.hash === '#mini';
+const save = (k, v) => { if (MINI && k !== 'wuwa-minibare' && k !== 'wuwa-minizoom') return; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
 function say(t, c) { $('status').textContent = t; $('status').className = c || ''; $('hud').classList.toggle('alert', c === 'bad'); }
 
 const GROUPS = [['travel', 'Travel'], ['chests', 'Chests'], ['collect', 'Collectibles'], ['materials', 'Materials'], ['enemies', 'Enemies'], ['bosses', 'Challenges'], ['quests', 'Quests & other']];
@@ -848,7 +851,7 @@ function row(t) {
   const o = el('button', 'Only', () => { on = new Set([t.name]); saveOn(); }, 'only'); o.title = 'Show only ' + t.name; d.append(b, o); return d;
 }
 function refresh() {
-  dirty = miniDirty = true; showNext();
+  dirty = miniDirty = setsDue = true; showNext();
   const rail = $('rail'); rail.replaceChildren();
   for (const [id, name] of TABS.map(g => g || ['', ''])) {
     if (!id) { rail.append(document.createElement('hr')); continue; }
@@ -1006,17 +1009,19 @@ function takeBack(o) {
   past = []; route = []; calm = null; save('wuwa-got', [...got]); save('wuwa-pins', pins); save('wuwa-skip', [...skips]); save('wuwa-sets', filters); save('wuwa-set', using); save('wuwa-on', [...on]); save('wuwa-look', looksLike); nearest(); refresh(); say('Backup restored.', 'ok');
 }
 /* The program keeps backups in its own folder. It opens a door for a moment after it starts (status.js says where), and the page hands its progress over. If the browser refuses that, the page downloads one a day, which the program files away the next time it starts. */
-let kept = [], doors = {}, asked = false, backupNote = '';
+let handed = {at: 0, mark: ''}, kept = [], doors = {}, asked = false, backupNote = '';
 window.WUWA_BACKUP = l => { kept = Array.isArray(l) ? l : []; };
 const many = n => n + (n === 1 ? ' pin' : ' pins');
 const when = t => new Date(t).toLocaleString('en', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
 const sign = () => got.size + '|' + pins.length + '|' + JSON.stringify([[...got], pins, [...skips], filters]).split('').reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, 7);
 async function handOver() {
   if (!asked && kept.length && !got.size && !pins.length && load('wuwa-fresh', 0) !== kept[0].at) { asked = true; const k = kept[0]; $('asktext').textContent = 'This browser has no saved progress, but there is a backup from ' + when(k.at) + ' with ' + k.got + ' collected and ' + many(k.pins) + '. Restore it?'; $('ask').hidden = false; $('askyes').onclick = () => { $('ask').hidden = true; try { takeBack(k.data); } catch (e) { say('That backup could not be read.', 'bad'); } }; $('askno').onclick = () => { $('ask').hidden = true; save('wuwa-fresh', k.at); }; }
-  const d = news.door; if (!d || !(got.size || pins.length || filters.length) || (doors[d.key] || 0) > 1) return; doors[d.key] = (doors[d.key] || 0) + 1; const mark = sign();
+  const d = news.door; if (!d || !(got.size || pins.length || filters.length) || doors[d.key] === 2) return; const mark = sign(), again = doors[d.key] === 9;
+  /* The program stays while the map is open, so later changes follow every few minutes. */
+  if (again) { if (mark === handed.mark || Date.now() - handed.at < 18e4) return; handed.at = Date.now(); } else doors[d.key] = (doors[d.key] || 0) + 1;
   let ok = false; try { const c = new AbortController(), t = setTimeout(() => c.abort(), 9000), r = await fetch('http://127.0.0.1:' + d.port + '/' + d.key, {method: 'POST', body: JSON.stringify(allOf()), signal: c.signal}); clearTimeout(t); ok = r.ok; } catch (e) {}
-  if (ok) { doors[d.key] = 9; save('wuwa-kept', {at: Date.now(), mark, how: 'folder'}); if (group === 'progress') refresh(); return; }
-  const last = load('wuwa-kept', {at: 0}); if (doors[d.key] < 2 || last.mark === mark || Date.now() - last.at < 72e6) return;
+  if (ok) { doors[d.key] = 9; handed = {at: Date.now(), mark}; save('wuwa-kept', {at: Date.now(), mark, how: 'folder'}); if (group === 'progress') refresh(); return; }
+  if (again) return; const last = load('wuwa-kept', {at: 0}); if (doors[d.key] < 2 || last.mark === mark || Date.now() - last.at < 72e6) return;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(allOf())], {type: 'application/json'})); a.download = 'wuwa-progress-auto.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); save('wuwa-kept', {at: Date.now(), mark, how: 'downloads'}); if (group === 'progress') refresh();
 }
 function autoText() {
@@ -1250,7 +1255,7 @@ function auto() {
 }
 
 /* ---------- Miniplayer ---------- */
-let pip = null, miniDirty = false, miniS = 1.6;
+let pip = null, miniDirty = false, miniS = load('wuwa-minizoom', 1.6);
 /* Chromium browsers can float it above the game. The others get a small window of its own, which Windows does not keep on top. */
 const floats = 'documentPictureInPicture' in window;
 if (!floats) $('mini').title = 'Opens a small window. This browser cannot keep it on top of other windows.';
@@ -1262,31 +1267,87 @@ async function miniWindow() {
   w.document.head.replaceChildren(); w.document.body.replaceChildren(); w.document.title = 'WuWa miniplayer'; return w;
 }
 function miniGone() { pip = null; $('mini').textContent = 'Miniplayer'; }
-addEventListener('pagehide', () => { if (pip && !floats) pip.close(); });
+/* The program can open the miniplayer as a window of its own, on top and without the address that browsers put on a floating one. It sees the wish in this page's title. The two windows then talk through this channel. */
+const link = 'BroadcastChannel' in window ? new BroadcastChannel('wuwa-mini') : null, post = m => { try { link.postMessage(m); } catch (e) { console.warn('miniplayer', e); } };
+let calling = false, noHelp = false, setsDue = true;
+async function callMini() {
+  calling = true; document.title = 'WuWa map \u2022 miniplayer'; for (let i = 0; i < 35 && !pip; i++) await new Promise(ok => setTimeout(ok, 100));
+  calling = false; document.title = 'WuWa map'; if (!pip) noHelp = true; return !!pip;
+}
+function attach(key) {
+  const w = {remote: true, key, at: Date.now(), closed: false, close() { post({to: 'mini', key, bye: true}); w.closed = true; miniGone(); }}; pip = w; setsDue = true; $('mini').textContent = 'Close miniplayer'; drawMini();
+}
+/* What the buttons of the miniplayer do. In its own window they are passed on to the map. */
+const ACTS = {got: () => { if (near) tick(near, true); }, skip: () => { if (near) leave(near); }, undo: () => undo(), tick: id => { const m = markers.find(m => m.id === id); if (m) tick(m); }, floor: key => setLevel(key ? floorFor(key) : null)};
+const act = (n, a) => MINI ? post({to: 'map', key: miniKey, act: n, a}) : ACTS[n](a);
+function tellMini() {
+  if (setsDue) { setsDue = false; post({to: 'mini', key: pip.key, sets: {got: [...got], on: [...on], skips: [...skips], pins}}); }
+  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt});
+}
+if (link && !MINI) link.onmessage = e => {
+  const m = e.data; if (!m || m.to !== 'map') return; const mine = pip && pip.remote && pip.key === m.key;
+  if (m.hello) { if (mine) { setsDue = true; if (MAP) drawMini(); } else if (calling && !pip && MAP) attach(m.key); return; }
+  if (!mine) return; pip.at = Date.now(); if (m.gone) { pip.closed = true; miniGone(); } else if (Object.hasOwn(ACTS, m.act)) ACTS[m.act](m.a);
+};
+addEventListener('pagehide', () => { if (pip && pip !== window && (!floats || pip.remote)) pip.close(); });
+
+/* ---------- The miniplayer's own window ---------- */
+let reloading = false, miniKey = '', miniNews = null, miniBusy = false, heard = 0, byId = new Map();
+function startMini() {
+  miniKey = load2('wuwa-minikey') || Math.random().toString(36).slice(2); try { sessionStorage.setItem('wuwa-minikey', JSON.stringify(miniKey)); } catch (e) {}
+  /* The parts of the map stay, out of sight, because the code they share still looks for them. */
+  const away = document.createElement('section'); away.style.display = 'none'; away.append(...document.body.childNodes); document.querySelectorAll('style').forEach(e => e.remove()); document.body.replaceChildren(away); miniInto(window);
+  pip.s.textContent = 'Waiting for the map\u2026'; link.onmessage = e => {
+    const m = e.data; if (!m || m.to !== 'mini' || m.key !== miniKey) return; heard = Date.now(); if (m.bye) return close2(); if (m.again) { reloading = true; return location.reload(); }
+    if (m.sets) { got = new Set(m.sets.got); on = new Set(m.sets.on); skips = new Set(m.sets.skips); pins = m.sets.pins; miniDirty = true; return; } miniNews = m; takeNews();
+  };
+  addEventListener('pagehide', () => { if (!reloading) post({to: 'map', key: miniKey, gone: true}); }); const born = Date.now(), hello = () => { if (!heard) { post({to: 'map', key: miniKey, hello: true}); if (Date.now() - born > 12000) pip.s.textContent = 'Open the miniplayer from the map.'; } else post({to: 'map', key: miniKey, here: true}); };
+  hello(); setInterval(hello, 400);
+}
+const load2 = k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } }, close2 = () => { try { sessionStorage.removeItem('wuwa-minikey'); } catch (e) {} document.title = 'WuWa miniplayer (closed)'; reloading = true; pip.s.textContent = 'You can close this window.'; window.close(); };
+/* Shows the newest message. Opening another region takes a moment, and only the last message counts then. */
+async function takeNews() {
+  if (miniBusy) return; miniBusy = true;
+  try {
+    while (miniNews) {
+      const m = miniNews; miniNews = null;
+      if (!MAP || MAP.id !== m.id) {
+        if (!REG.some(q => q.id === m.id)) { await icons(); await fetchNote('data/regions.js'); } const d = REG.find(q => q.id === m.id); if (!d) continue;
+        if (d.flat && !Object.keys(picNames).length) await learnNames(); if (!sets[d.id]) sets[d.id] = await made(d);
+        MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); byId = new Map(markers.map(q => [q.id, q])); tiles.clear(); shapes(d);
+      }
+      me = m.me; heading = m.heading; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; drawMini();
+    }
+  } catch (e) { pip.s.textContent = 'The miniplayer could not open this map: ' + e.message; } miniBusy = false;
+}
 $('mini').onclick = async () => {
-  if (pip) return pip.close();
+  if (pip) return pip.close(); if (calling) return;
+  if (floats && link && news.helper && !noHelp && MAP && await callMini()) return;
   let w; try { w = await miniWindow(); } catch (e) { return say('The miniplayer did not open: ' + e.message, 'bad'); }
+  miniInto(w); $('mini').textContent = 'Close miniplayer';
+};
+function miniInto(w) {
   const d = w.document, st = d.createElement('style');
   st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}';
   d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button');
   k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, o, i); d.body.append(c, b, ey);
   const bareMini = yes => { b.hidden = yes; ey.innerHTML = eye(!yes); ey.title = yes ? 'Show controls' : 'Hide controls'; ey.setAttribute('aria-label', ey.title); }; bareMini(!!load('wuwa-minibare', false));
-  ey.onclick = () => { bareMini(!b.hidden); save('wuwa-minibare', b.hidden); drawMini(); }; sk.onclick = () => { if (near) leave(near); }; un.onclick = undo; fb.onclick = () => { const l = miniCaves(), f = l.flatMap(a => a.floors.map(floor => ({area: a, floor}))), n = level ? f.findIndex(q => q.floor === level.floor) + 1 : 0; setLevel(f[n] || null); drawMini(); };
-  const z = f => { miniS = Math.max(.2, Math.min(8, miniS * f)); drawMini(); };
-  o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => { if (near) tick(near, true); }; c.onwheel = e => z(e.deltaY < 0 ? 1.15 : 1 / 1.15);
-  c.onclick = e => { const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m && TICK[q.m.type.group]) tick(q.m); };
-  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; pip = w; $('mini').textContent = 'Close miniplayer'; w.addEventListener('resize', drawMini); w.addEventListener('pagehide', miniGone); drawMini();
+  ey.onclick = () => { bareMini(!b.hidden); save('wuwa-minibare', b.hidden); drawMini(); }; sk.onclick = () => act('skip'); un.onclick = () => act('undo'); fb.onclick = () => { const l = miniCaves(), f = l.flatMap(a => a.floors.map(floor => ({area: a, floor}))), n = level ? f.findIndex(q => q.floor === level.floor) + 1 : 0; act('floor', f[n] ? f[n].floor.key : null); drawMini(); };
+  const z = f => { miniS = Math.max(.2, Math.min(8, miniS * f)); save('wuwa-minizoom', miniS); drawMini(); };
+  o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => act('got'); c.onwheel = e => z(e.deltaY < 0 ? 1.15 : 1 / 1.15);
+  c.onclick = e => { const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m && TICK[q.m.type.group]) act('tick', q.m.id); };
+  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
 };
 /* The caves the miniplayer can switch to: the open one, and those below you. */
 function miniCaves() { const p = me || view, l = below(p.x, p.y, me ? 40 : 60); if (level && !l.includes(level.area)) l.unshift(level.area); return l; }
 function drawMini() {
-  if (pip && pip.closed) miniGone(); if (!pip || !MAP) return; miniDirty = false; if (me && document.hidden) leaveCheck(me.x, me.y, 60); const cl = miniCaves(); pip.fb.hidden = !cl.length; pip.fb.textContent = level ? level.floor.name : 'Surface'; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, me ? {x: me.x, y: me.y, s: miniS} : {...view}, true);
+  if (pip && pip.closed) miniGone(); if (!pip || !MAP) return; miniDirty = false; if (!MINI && me && document.hidden) leaveCheck(me.x, me.y, 60); if (pip.remote) return tellMini(); const cl = miniCaves(); pip.fb.hidden = !cl.length; pip.fb.textContent = level ? level.floor.name : 'Surface'; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, me ? {x: me.x, y: me.y, s: miniS} : {...view}, true);
   pip.k.disabled = pip.sk.disabled = !near; pip.un.disabled = !past.length;
   pip.s.textContent = near ? near.type.name + ', ' + far(near) + deep(near) : me ? 'Nothing left nearby' : 'Waiting for your position';
 }
 
 /* A worker clock keeps going while the game is in front. */
-const beat = () => { drawShot(); send(); if (miniDirty || pip && pip.closed) drawMini(); };
+const beat = () => { if (MINI) { if (miniDirty) drawMini(); return; } if (pip && pip.remote && Date.now() - pip.at > 100000) miniGone(); drawShot(); send(); if (miniDirty || pip && pip.closed) drawMini(); };
 try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),100)'], {type: 'text/javascript'}))); k.onmessage = beat; } catch (e) { setInterval(beat, 100); }
 
 /* WuWa Map (the program) downloads maps while this page is open and leaves notes here about how far it is. */
@@ -1314,6 +1375,7 @@ async function icons() {
 }
 /* Gives the open map its new icons without moving it. */
 async function remake() {
+  if (pip && pip.remote) post({to: 'mini', key: pip.key, again: true});
   if (!MAP) return; const d = MAP; for (const k in sets) delete sets[k]; if (d.flat) await learnNames();
   const l = await made(d); if (MAP !== d) return; sets[d.id] = types = l; markers = types.flatMap(t => t.list); route = []; nearest(); refresh();
 }
@@ -1325,7 +1387,7 @@ async function start() {
   bare(false);
   say('Getting the first map. This page fills in by itself.'); $('where').hidden = true; setOpt('follow', opt.follow); requestAnimationFrame(frame); await icons(); await regions().catch(e => say(e.message, 'bad')); listen();
 }
-addEventListener('load', start);
+addEventListener('load', MINI ? startMini : start);
 </script>
 </body>
 </html>

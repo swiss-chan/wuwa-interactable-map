@@ -34,6 +34,10 @@ func restart(me string) error {
 	c.Stdout = os.Stdout
 	return c.Start()
 }
+func knowMap() {
+	browsers = []browser{{"Brave", "/x/brave.exe"}, {"Mozilla Firefox", "/x/firefox.exe"}}
+	using = pickBrowser("/x/firefox.exe", usedBefore)[0].Name
+}
 func openMap() {
 	browsers = []browser{{"Brave", "/x/brave.exe"}, {"Mozilla Firefox", "/x/firefox.exe"}}
 	b := pickBrowser("/x/firefox.exe", usedBefore)[0]
@@ -42,3 +46,20 @@ func openMap() {
 }
 
 func downloads() string { return os.Getenv("WUWA_TEST_DOWNLOADS") }
+
+func release() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }
+
+// Without Windows there is no miniplayer window to look after, so this only waits for the page.
+func help() bool {
+	if s, _ := time.ParseDuration(os.Getenv("WUWA_TEST_STAY")); s > 0 {
+		time.Sleep(s)
+		return false
+	}
+	time.Sleep(3 * time.Second)
+	select {
+	case <-gotOne:
+		time.Sleep(time.Second)
+	case <-time.After(40 * time.Second):
+	}
+	return false
+}
