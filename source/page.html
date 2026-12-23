@@ -335,7 +335,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 23;
+const APP = 24;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 /* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
@@ -926,7 +926,7 @@ let allTurn = 0;
 async function allMaps() {
   const mine = ++allTurn, rows = []; $('alllist').replaceChildren(); $('alltext').textContent = 'Counting\u2026'; if (!$('all').open) $('all').showModal();
   if (!Object.keys(picNames).length) await learnNames();
-  for (const r of [...REG].sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+  for (const r of inOrder(REG)) {
     try { if (!sets[r.id]) sets[r.id] = await made(r); } catch (e) { continue; }
     if (mine !== allTurn || !$('all').open) return; const of = g => { const l = sets[r.id].filter(t => t.group === g); return [l.reduce((n, t) => n + doneIn(t), 0), l.reduce((n, t) => n + t.list.length, 0)]; }, a = of('chests'), b = of('collect'), done = a[0] + b[0], all = a[1] + b[1]; rows.push([done, all]);
     const k = el('button', undefined, () => { $('all').close(); if (r.id !== MAP.id) choose(r.id); }), bar = el('div'), i = el('i'); i.style.width = (all ? 100 * done / all : 0) + '%'; bar.append(i);
@@ -946,11 +946,13 @@ $('search').oninput = () => {
   r.forEach(t => f.append(el('button', t.name + ' (' + t.list.length + ')', () => { on.add(t.name); group = t.group; $('search').value = ''; f.hidden = true; saveOn(); })));
 };
 function setOpt(k, v) { opt[k] = v; save('wuwa-opt', opt); document.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); if (k === 'follow' && v && me) { view.x = me.x; view.y = me.y; view.s = Math.max(view.s, 1.5); } if (k === 'route' && v && !opt.guide) setOpt('guide', true); if (k === 'guide' && !v && opt.route) return setOpt('route', false); if (k === 'route') { route = []; nearest(); if (v && !me) say('The route starts as soon as tracking finds you.'); } showNext(); dirty = miniDirty = true; }
-/* The list of maps, A to Z. REG keeps its own order, because the tracker searches in it. */
+/* The maps in the order of the game's official map: nation by nation, then its areas. A new map comes last. REG keeps its own order, because the tracker searches in it. */
+const ORDER = ['huanglong', 'mengzhou', 'simulacrum-nexus', /* Black Shores */ 'tethys-deep', 'chronorift-metropolis', /* Rinascita */ 'rinascita', 'vault-underground', 'riccioli-island', 'avinoleum', 'beohr-waters', 'septimont', 'fabricatorium', 'sanguis', /* Roya Frostlands */ 'lahai-roi', 'roya-frostlands', 'dimmr-plains', /* New Federation */ 'official-5-8'];
+const inOrder = l => { const at = r => { const i = ORDER.indexOf(r.id); return i < 0 ? ORDER.length : i; }; return [...l].sort((a, b) => at(a) - at(b)); };
 let placeAt = 0;
 const plain = t => t.toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 function places(first) {
-  const words = plain($('placeq').value).split(' '), l = REG.filter(r => words.every(w => plain(r.name).includes(w))).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  const words = plain($('placeq').value).split(' '), l = inOrder(REG.filter(r => words.every(w => plain(r.name).includes(w))));
   if (first) placeAt = $('placeq').value.trim() ? 0 : Math.max(0, l.findIndex(r => MAP && r.id === MAP.id));
   placeAt = Math.max(0, Math.min(placeAt, l.length - 1));
   $('placel').replaceChildren(...l.map((r, i) => { const b = el('button', r.name, () => choose(r.id), i === placeAt ? 'at' : ''); b.id = 'place-' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!MAP && r.id === MAP.id); return b; }));

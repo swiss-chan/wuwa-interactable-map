@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 23
+const app = 24
 
 //go:embed page.html
 var page string
