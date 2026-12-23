@@ -37,6 +37,7 @@ button.main{background:var(--gold);border-color:var(--gold);color:#1a1408;font-w
 #search{width:min(360px,50vw);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
 #where{padding:9px 12px;max-width:260px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #where::after{content:"";display:inline-block;margin-left:9px;border:5px solid transparent;border-top-color:var(--dim);border-bottom:0;vertical-align:middle}
+#placel h3,#alllist h3{margin:8px 0 2px;padding:0 13px;font-size:12px;font-weight:600;color:var(--dim)}#placel h3:first-child,#alllist h3:first-child{margin-top:2px}
 #places{left:126px;top:58px;width:300px;max-width:calc(100vw - 138px);max-height:calc(100vh - 80px);padding:8px;z-index:7;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px #0008}
 #placeq{width:100%;background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
 #placel{overflow:auto;min-height:0}#placel button{display:block;width:100%;text-align:left;background:none;border-color:transparent}
@@ -335,7 +336,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 24;
+const APP = 25;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 /* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
@@ -640,7 +641,7 @@ async function go(id, at) {
   else if (using) types.forEach(t => using.full.includes(t.group) && on.add(t.name));
   else for (const t of types) if (!known.has(t.name) && starter(t)) on.add(t.name);
   types.forEach(t => known.add(t.name)); save('wuwa-known', [...known]); save('wuwa-on', [...on]);
-  $('where').textContent = d.name; save('wuwa-region', id); me = near = here = calm = null; route = []; panned = false;
+  $('where').textContent = called(d); save('wuwa-region', id); me = near = here = calm = null; route = []; panned = false;
   if (at) arrive(at); else home(); shapes(d);
   refresh();
 }
@@ -888,7 +889,7 @@ function refresh() {
     for (const t of types.filter(t => TICK[t.group])) { const n = doneIn(t), d = el('div', undefined, null, 'prog'); const bar = el('div'), i = el('i'); i.style.width = 100 * n / t.list.length + '%'; bar.append(i); d.append(el('b', n + '/' + t.list.length), el('span', t.name), bar); list.append(d); }
     const d = el('div', undefined, null, 'pad stack');
     d.append(...autoText(),  el('button', 'Back up to a file', backup), el('button', 'Restore from a file', restore));
-    d.append(el('p', 'Map data for ' + MAP.name + ' is from ' + MAP.date + '. It is checked every time you open WuWa Map.'));
+    d.append(el('p', 'Map data for ' + called(MAP) + ' is from ' + MAP.date + '. It is checked every time you open WuWa Map.'));
     d.append(el('button', 'Change minimap circle', () => { if (stream) askBox(); else say('Start tracking first, then change the circle.', 'bad'); }), el('button', 'Save tracking report', report)); list.append(d);
   }
   list.scrollTop = top;
@@ -924,13 +925,13 @@ function filterPanel(list) {
 /* How much of every map is done. Reads the marker lists of the maps that were not open yet. */
 let allTurn = 0;
 async function allMaps() {
-  const mine = ++allTurn, rows = []; $('alllist').replaceChildren(); $('alltext').textContent = 'Counting\u2026'; if (!$('all').open) $('all').showModal();
+  const mine = ++allTurn, rows = []; let last = ''; $('alllist').replaceChildren(); $('alltext').textContent = 'Counting\u2026'; if (!$('all').open) $('all').showModal();
   if (!Object.keys(picNames).length) await learnNames();
   for (const r of inOrder(REG)) {
     try { if (!sets[r.id]) sets[r.id] = await made(r); } catch (e) { continue; }
     if (mine !== allTurn || !$('all').open) return; const of = g => { const l = sets[r.id].filter(t => t.group === g); return [l.reduce((n, t) => n + doneIn(t), 0), l.reduce((n, t) => n + t.list.length, 0)]; }, a = of('chests'), b = of('collect'), done = a[0] + b[0], all = a[1] + b[1]; rows.push([done, all]);
     const k = el('button', undefined, () => { $('all').close(); if (r.id !== MAP.id) choose(r.id); }), bar = el('div'), i = el('i'); i.style.width = (all ? 100 * done / all : 0) + '%'; bar.append(i);
-    k.append(el('span', r.name), el('em', 'Chests ' + a.join('/')), el('em', 'Collectibles ' + b.join('/')), el('em', all ? share(done, all) : '\u2013'), bar); $('alllist').append(k);
+    if (nation(r) !== last) $('alllist').append(el('h3', last = nation(r))); k.append(el('span', called(r)), el('em', 'Chests ' + a.join('/')), el('em', 'Collectibles ' + b.join('/')), el('em', all ? share(done, all) : '\u2013'), bar); $('alllist').append(k);
     await new Promise(ok => setTimeout(ok));
   }
   const d = rows.reduce((n, q) => n + q[0], 0), t = rows.reduce((n, q) => n + q[1], 0); $('alltext').textContent = d + ' of ' + t + ' chests and collectibles (' + share(d, t) + '). Click a map to open it.';
@@ -946,16 +947,19 @@ $('search').oninput = () => {
   r.forEach(t => f.append(el('button', t.name + ' (' + t.list.length + ')', () => { on.add(t.name); group = t.group; $('search').value = ''; f.hidden = true; saveOn(); })));
 };
 function setOpt(k, v) { opt[k] = v; save('wuwa-opt', opt); document.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); if (k === 'follow' && v && me) { view.x = me.x; view.y = me.y; view.s = Math.max(view.s, 1.5); } if (k === 'route' && v && !opt.guide) setOpt('guide', true); if (k === 'guide' && !v && opt.route) return setOpt('route', false); if (k === 'route') { route = []; nearest(); if (v && !me) say('The route starts as soon as tracking finds you.'); } showNext(); dirty = miniDirty = true; }
-/* The maps in the order of the game's official map: nation by nation, then its areas. A new map comes last. REG keeps its own order, because the tracker searches in it. */
-const ORDER = ['huanglong', 'mengzhou', 'simulacrum-nexus', /* Black Shores */ 'tethys-deep', 'chronorift-metropolis', /* Rinascita */ 'rinascita', 'vault-underground', 'riccioli-island', 'avinoleum', 'beohr-waters', 'septimont', 'fabricatorium', 'sanguis', /* Roya Frostlands */ 'lahai-roi', 'roya-frostlands', 'dimmr-plains', /* New Federation */ 'official-5-8'];
+/* The maps in the order of the game's official map: nation by nation, then its zones. REG keeps its own order, because the tracker searches in it. */
+const NATIONS = [['Huanglong', ['huanglong', 'mengzhou', 'simulacrum-nexus']], ['Black Shores', ['tethys-deep', 'chronorift-metropolis']], ['Rinascita', ['rinascita', 'vault-underground', 'riccioli-island', 'avinoleum', 'beohr-waters', 'septimont', 'fabricatorium', 'sanguis']], ['Roya Frostlands', ['lahai-roi', 'roya-frostlands', 'dimmr-plains']], ['New Federation', ['official-5-8']]];
+const ORDER = NATIONS.flatMap(n => n[1]), nation = r => (NATIONS.find(n => n[1].includes(r.id)) || [/^official-5-/.test(r.id) ? 'New Federation' : 'New'])[0];
+/* wuthering.gg calls this map Huanglong, but that is the nation. Its name in the data stays, because icons are matched by it. */
+const called = r => r.id === 'huanglong' ? 'Jinzhou' : r.name;
 const inOrder = l => { const at = r => { const i = ORDER.indexOf(r.id); return i < 0 ? ORDER.length : i; }; return [...l].sort((a, b) => at(a) - at(b)); };
 let placeAt = 0;
 const plain = t => t.toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 function places(first) {
-  const words = plain($('placeq').value).split(' '), l = inOrder(REG.filter(r => words.every(w => plain(r.name).includes(w))));
+  const words = plain($('placeq').value).split(' '), l = inOrder(REG.filter(r => words.every(w => plain(called(r) + ' ' + nation(r)).includes(w))));
   if (first) placeAt = $('placeq').value.trim() ? 0 : Math.max(0, l.findIndex(r => MAP && r.id === MAP.id));
   placeAt = Math.max(0, Math.min(placeAt, l.length - 1));
-  $('placel').replaceChildren(...l.map((r, i) => { const b = el('button', r.name, () => choose(r.id), i === placeAt ? 'at' : ''); b.id = 'place-' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!MAP && r.id === MAP.id); return b; }));
+  $('placel').replaceChildren(...l.flatMap((r, i) => { const b = el('button', called(r), () => choose(r.id), i === placeAt ? 'at' : ''); b.id = 'place-' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!MAP && r.id === MAP.id); if (i && nation(l[i - 1]) === nation(r)) return [b]; const h = el('h3', nation(r)); h.setAttribute('role', 'presentation'); return [h, b]; }));
   if (l.length) { $('placeq').setAttribute('aria-activedescendant', 'place-' + placeAt); $('place-' + placeAt).scrollIntoView({block: 'nearest'}); }
   else { $('placeq').removeAttribute('aria-activedescendant'); $('placel').append(el('p', 'No map with that name.')); }
 }
@@ -1062,7 +1066,7 @@ async function feedCaves(d) {
 /* deck: the floor the tracker sees you on, null for the surface. The map follows when it changes. */
 let deck = null, swap = 0;
 function toDeck(key) { deck = key || null; swap = 0; setLevel(deck ? floorFor(deck) : null); }
-const placeName = () => { const q = deck && floorFor(deck); return MAP.name + (q ? ', ' + q.area.name + (q.area.many ? ' (' + q.floor.name + ')' : '') : ''); };
+const placeName = () => { const q = deck && floorFor(deck); return called(MAP) + (q ? ', ' + q.area.name + (q.area.many ? ' (' + q.floor.name + ')' : '') : ''); };
 /* Gets every region ready in the background, so the first search is quick. */
 let ready = new Set(), prepping = false;
 function prepare() {
@@ -1086,7 +1090,7 @@ function begin() {
   say('Looking for your minimap\u2026');
 }
 function stopTrack() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); say('Tracking stopped.'); }
-function look() { soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + MAP.name + ' map\u2026'); }
+function look() { soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + called(MAP) + ' map\u2026'); }
 /* The regions you were in lately are searched first. */
 function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; }
 /* Where the game draws its minimap. Sizes follow a 1920 by 1080 screen. */
@@ -1257,7 +1261,7 @@ function auto() {
 }
 
 /* ---------- Miniplayer ---------- */
-let pip = null, miniDirty = false, miniS = load('wuwa-minizoom', 1.6);
+let pip = null, miniDirty = false, miniAt = null /* where the miniplayer was dragged to */, miniS = load('wuwa-minizoom', 1.6);
 /* Chromium browsers can float it above the game. The others get a small window of its own, which Windows does not keep on top. */
 const floats = 'documentPictureInPicture' in window;
 if (!floats) $('mini').title = 'Opens a small window. This browser cannot keep it on top of other windows.';
@@ -1330,20 +1334,32 @@ $('mini').onclick = async () => {
 };
 function miniInto(w) {
   const d = w.document, st = d.createElement('style');
-  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}';
-  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button');
-  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, o, i); d.body.append(c, b, ey);
+  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}canvas.drag{cursor:grabbing}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
+  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button');
+  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, o, i); bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, bk);
   const bareMini = yes => { b.hidden = yes; ey.innerHTML = eye(!yes); ey.title = yes ? 'Show controls' : 'Hide controls'; ey.setAttribute('aria-label', ey.title); }; bareMini(!!load('wuwa-minibare', false));
   ey.onclick = () => { bareMini(!b.hidden); save('wuwa-minibare', b.hidden); drawMini(); }; sk.onclick = () => act('skip'); un.onclick = () => act('undo'); fb.onclick = () => { const l = miniCaves(), f = l.flatMap(a => a.floors.map(floor => ({area: a, floor}))), n = level ? f.findIndex(q => q.floor === level.floor) + 1 : 0; act('floor', f[n] ? f[n].floor.key : null); drawMini(); };
-  const z = f => { miniS = Math.max(.2, Math.min(8, miniS * f)); save('wuwa-minizoom', miniS); drawMini(); };
-  o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => act('got'); c.onwheel = e => z(e.deltaY < 0 ? 1.15 : 1 / 1.15);
-  c.onclick = e => { const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m && TICK[q.m.type.group]) act('tick', q.m.id); };
-  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
+  /* Without a position it shows what the map shows, until it is moved or zoomed itself. */
+  const own = () => { if (!miniAt && MAP) { if (!me) miniS = Math.max(.02, Math.min(8, view.s)); const p = me || view; miniAt = {x: p.x, y: p.y, id: MAP.id}; } };
+  const z = (f, e) => {
+    if (!MAP) return; if (!me) own(); const from = miniS; miniS = Math.max(miniAt ? .02 : .2, Math.min(8, miniS * f)); if (me && miniS >= .2) save('wuwa-minizoom', miniS);
+    if (miniAt && e) { const k = 1 / from - 1 / miniS; miniAt.x += (e.offsetX - c.clientWidth / 2) * k; miniAt.y += (e.offsetY - c.clientHeight / 2) * k; } drawMini();
+  };
+  let grab = null, slid = false;
+  c.onpointerdown = e => { if (e.button || grab || !MAP) return; c.setPointerCapture(e.pointerId); slid = false; grab = {id: e.pointerId, x: e.clientX, y: e.clientY}; };
+  c.onpointermove = e => {
+    if (!grab || e.pointerId !== grab.id) return; const dx = e.clientX - grab.x, dy = e.clientY - grab.y; if (!slid && Math.hypot(dx, dy) < 5) return;
+    slid = true; c.classList.add('drag'); own(); miniAt.x -= dx / miniS; miniAt.y -= dy / miniS; grab.x = e.clientX; grab.y = e.clientY; drawMini();
+  };
+  c.onpointerup = c.onpointercancel = e => { if (grab && e.pointerId === grab.id) { grab = null; c.classList.remove('drag'); } };
+  o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => act('got'); c.onwheel = e => { e.preventDefault(); if (e.deltaY) z(e.deltaY < 0 ? 1.15 : 1 / 1.15, e); };
+  c.onclick = e => { if (slid) { slid = false; return; } const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m && TICK[q.m.type.group]) act('tick', q.m.id); };
+  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; w.bk = bk; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
 };
 /* The caves the miniplayer can switch to: the open one, and those below you. */
 function miniCaves() { const p = me || view, l = below(p.x, p.y, me ? 40 : 60); if (level && !l.includes(level.area)) l.unshift(level.area); return l; }
 function drawMini() {
-  if (pip && pip.closed) miniGone(); if (!pip || !MAP) return; miniDirty = false; if (!MINI && me && document.hidden) leaveCheck(me.x, me.y, 60); if (pip.remote) return tellMini(); const cl = miniCaves(); pip.fb.hidden = !cl.length; pip.fb.textContent = level ? level.floor.name : 'Surface'; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, me ? {x: me.x, y: me.y, s: miniS} : {...view}, true);
+  if (pip && pip.closed) miniGone(); if (!pip || !MAP) return; miniDirty = false; if (!MINI && me && document.hidden) leaveCheck(me.x, me.y, 60); if (pip.remote) return tellMini(); if (miniAt && miniAt.id !== MAP.id) { miniAt = null; miniS = load('wuwa-minizoom', 1.6); } pip.bk.hidden = !miniAt; pip.bk.textContent = me ? 'Back to me' : 'Back'; const cl = miniCaves(); pip.fb.hidden = !cl.length; pip.fb.textContent = level ? level.floor.name : 'Surface'; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, miniAt ? {x: miniAt.x, y: miniAt.y, s: miniS} : me ? {x: me.x, y: me.y, s: miniS} : {...view}, true);
   pip.k.disabled = pip.sk.disabled = !near; pip.un.disabled = !past.length;
   pip.s.textContent = near ? near.type.name + ', ' + far(near) + deep(near) : me ? 'Nothing left nearby' : 'Waiting for your position';
 }
@@ -1366,7 +1382,7 @@ async function regions() {
   for (const d of changed) { if (before.some(b => b.id === d.id)) { delete sets[d.id]; delete looks[d.id]; } ready.delete(d.id); }
   w.hidden = !REG.length; if (!$('places').hidden) places();
   if (!MAP) { if (REG.length) { const want = load('wuwa-region', ''); await go(REG.some(r => r.id === want) ? want : REG[0].id); if (!stream) say('Ready. Start tracking to see yourself on the map.'); } }
-  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { if (d.flat) await learnNames(); sets[d.id] = await made(d); MAP = d; level = null; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); route = []; nearest(); refresh(); } w.textContent = MAP.name; }
+  else { const d = REG.find(r => r.id === MAP.id); if (d && d !== MAP && changed.includes(d)) { if (d.flat) await learnNames(); sets[d.id] = await made(d); MAP = d; level = null; types = sets[d.id]; markers = types.flatMap(t => t.list); tiles.clear(); route = []; nearest(); refresh(); } w.textContent = called(MAP); }
   prepare();
 }
 let browsersSeen = '', movedIn = false, stampSeen = '', keepSeen = null;

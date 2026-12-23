@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 24
+const app = 25
 
 //go:embed page.html
 var page string
@@ -653,7 +653,7 @@ func savePictures(r *region, from, to int, check bool) (int, error) {
 					jobs = append(jobs, a.job)
 				}
 			}
-			tell("Downloading "+r.Name+r.Step, min(100, 100*seen/total), true, "", false)
+			tell("Downloading "+r.called()+r.Step, min(100, 100*seen/total), true, "", false)
 		}
 	}
 	note("    %d downloaded, %d already here", fresh, kept)
@@ -746,7 +746,7 @@ func saveLook(r *region) ([]string, error) {
 	}
 	list, groups := here(r.Coarse, 0, 0, 1<<r.Coarse), []string{}
 	if len(list) == 0 {
-		return nil, notThere{"No pictures were found for " + r.Name + "."}
+		return nil, notThere{"No pictures were found for " + r.called() + "."}
 	}
 	if err := pack(filepath.Join(look, "c.js"), r.ID, "c", list, tiles); err != nil {
 		return nil, err
@@ -1136,7 +1136,7 @@ func download() error {
 			}
 			if nt := (notThere{}); errors.As(err, &nt) {
 				note("  %v", err)
-				failed += " " + r.Name + " could not be downloaded."
+				failed += " " + r.called() + " could not be downloaded."
 			} else if err != nil {
 				return err
 			}
@@ -1228,4 +1228,12 @@ func regionClose(r *region) error {
 		return err
 	}
 	return saveInfo(r, r.Zoom, i.Blocks, i.Chunk)
+}
+
+// The site calls this map Huanglong, but that is the nation; the map is its zone Jinzhou.
+func (r *region) called() string {
+	if r.ID == "huanglong" {
+		return "Jinzhou"
+	}
+	return r.Name
 }
