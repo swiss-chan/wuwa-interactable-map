@@ -336,7 +336,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 25;
+const APP = 26;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 /* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
@@ -732,6 +732,7 @@ function paint(c, w, h, v, small) {
     route.forEach((m, i) => { const x = X(m.x) + r * .85, y = Y(m.y) - r * (LIFT + .85); c.beginPath(); c.arc(x, y, 8, 0, 7); c.fillStyle = '#ff2d2d'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = '700 10px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillText(i + 1, x, y + 3.5); c.textAlign = 'left'; });
     /* The name goes under the target, or on the line close to you while the target is out of view. */
     if (!small) { let x = X(near.x), y = Y(near.y) + 15; const a = X(me.x), b = Y(me.y); if (x < 40 || y < 20 || x > w - 40 || y > h - 20) { const f = 150 / Math.hypot(x - a, y - b); x = a + (x - a) * f; y = b + (y - b) * f; } label(c, near.type.name + ', ' + far(near) + deep(near), x, y); }
+    else { const [x, y] = edge(X(me.x), Y(me.y), X(near.x), Y(near.y) + 17, 34, 48, w - 34, h - 10); label(c, far(near).replace(/ \S+$/, ''), x, y, 14); }
   }
   for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y) - r * LIFT; if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, p.color || PIN); label(c, p.name, px, py + r * LIFT + 14); hits.push({pin: p, px, py}); }
   if (me) {
@@ -741,7 +742,12 @@ function paint(c, w, h, v, small) {
   }
   return hits;
 }
-function label(c, s, x, y) { c.font = '600 12px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000'; c.strokeText(s, x, y); c.fillStyle = '#fff'; c.fillText(s, x, y); c.textAlign = 'left'; }
+/* Where the way from a to b leaves a box: b itself when it is inside, or the closest spot when the way does not cross the box. */
+function edge(ax, ay, bx, by, x0, y0, x1, y1) {
+  let from = 0, to = 1; for (const [p, d, lo, hi] of [[ax, bx - ax, x0, x1], [ay, by - ay, y0, y1]]) { if (!d) { if (p < lo || p > hi) from = 2; continue; } const m = (lo - p) / d, n = (hi - p) / d; from = Math.max(from, Math.min(m, n)); to = Math.min(to, Math.max(m, n)); }
+  return from <= to ? [ax + (bx - ax) * to, ay + (by - ay) * to] : [Math.max(x0, Math.min(x1, bx)), Math.max(y0, Math.min(y1, by))];
+}
+function label(c, s, x, y, z = 12) { c.font = '600 ' + z + 'px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000'; c.strokeText(s, x, y); c.fillStyle = '#fff'; c.fillText(s, x, y); c.textAlign = 'left'; }
 
 const map = $('map'), mctx = map.getContext('2d'); let hits = [];
 function fit(c, win) { const d = win.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); } c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); return [w, h]; }
