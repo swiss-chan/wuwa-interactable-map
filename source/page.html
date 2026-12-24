@@ -38,7 +38,8 @@ button.main{background:var(--gold);border-color:var(--gold);color:#1a1408;font-w
 #where{padding:9px 12px;max-width:260px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #where::after{content:"";display:inline-block;margin-left:9px;border:5px solid transparent;border-top-color:var(--dim);border-bottom:0;vertical-align:middle}
 #placel h3,#alllist h3{margin:8px 0 2px;padding:0 13px;font-size:12px;font-weight:600;color:var(--dim)}#placel h3:first-child,#alllist h3:first-child{margin-top:2px}
-.zone .row{display:flex;gap:6px}.zone .t{flex:1;min-width:0;display:flex;gap:8px;text-align:left;font-weight:600}.zone .t span{flex:1}.zone em{font-style:normal;color:var(--dim);font-weight:400}.zone p{margin:4px 2px 3px;color:var(--dim);font-size:12px}.zone .bar{height:5px;background:var(--raise);border-radius:3px;overflow:hidden;margin-bottom:6px}.zone .bar i{display:block;height:100%;background:var(--gold)}#many{width:min(400px,92vw)}#many h2{margin-bottom:4px}
+.zone .row{display:flex;gap:6px}.zone .t{flex:1;min-width:0;display:flex;gap:8px;text-align:left;font-weight:600}.zone .t span{flex:1}.zone em{font-style:normal;color:var(--dim);font-weight:400}.zone p{margin:4px 2px 3px;color:var(--dim);font-size:12px}.zone .bar{height:5px;background:var(--raise);border-radius:3px;overflow:hidden;margin-bottom:6px}.zone .fold{flex:none;width:28px;padding:0;color:var(--dim)}.kind{display:flex;align-items:center;gap:8px;padding:2px 0 2px 4px}.kind canvas{width:24px;height:24px;flex:none}.kind span{flex:1;min-width:0;overflow-wrap:anywhere}.kind em{font-variant-numeric:tabular-nums}.kind button{padding:3px 8px;white-space:nowrap}.kind.full span,.kind.full canvas{opacity:.55}
+.zone .bar i{display:block;height:100%;background:var(--gold)}#many{width:min(400px,92vw)}#many h2{margin-bottom:4px}
 #placel .pl{display:flex}#placel .pl .fold{flex:none;width:34px;padding:0;text-align:center;color:var(--dim)}#placel button.sub{padding-left:30px;color:var(--dim)}#placel button.sub:hover,#placel button.sub.at{color:var(--text)}
 #places{left:126px;top:58px;width:300px;max-width:calc(100vw - 138px);max-height:calc(100vh - 80px);padding:8px;z-index:7;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px #0008}
 #placeq{width:100%;background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
@@ -408,7 +409,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 28;
+const APP = 29;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 /* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
@@ -935,7 +936,7 @@ function unskip(id) { skips.delete(id); past = past.filter(a => !(a.skip && a.m.
 /* Takes back the last Collected, Not collected or Skip. */
 function undo() {
   const a = past.pop(); if (!a) return;
-  if (a.all) { a.all.forEach(i => a.had ? got.add(i) : got.delete(i)); save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); return say('Taken back: ' + a.all.length + ' in ' + a.name + (a.had ? ' are collected again.' : ' are not collected.'), 'ok'); }
+  if (a.all) { a.all.forEach(i => a.had ? got.add(i) : got.delete(i)); save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); return say('Taken back: ' + a.all.length + ' ' + a.name + (a.had ? ' are collected again.' : ' are not collected.'), 'ok'); }
   if (a.skip) { skips.delete(a.m.id); save('wuwa-skip', [...skips]); } else { a.had ? got.add(a.m.id) : got.delete(a.m.id); if (!a.had) calm = a.m; save('wuwa-got', [...got]); }
   nearest(); refresh(); if (popped && popped.m) drawPop(); say('Taken back: ' + a.m.type.name + (a.skip ? ' is no longer skipped' : a.had ? ' is collected again' : ' is not collected'), 'ok');
 }
@@ -1147,23 +1148,30 @@ function goSub(name) {
   dirty = true;
 }
 /* The Areas tab: how far you are in each sub-area, and a way to mark all of one. */
+let unfoldedZones = new Set();
 function areaPanel(list) {
   const d = el('div', undefined, null, 'pad stack'), q = subsOf(MAP), all = markers.filter(m => TICK[m.type.group]), one = (name, l, go) => {
     const box = el('div', undefined, null, 'zone'), top = el('div', undefined, null, 'row'), n = g => { const k = l.filter(m => m.type.group === g); return [k.filter(m => got.has(m.id)).length, k.length]; }, a = n('chests'), b = n('collect'), done = a[0] + b[0], of = a[1] + b[1], t = el('button', undefined, go, 't'), bar = el('div', undefined, null, 'bar'), i = el('i');
-    t.append(el('span', name), el('em', of ? share(done, of) : '\u2013')); top.append(t); const k = el('button', 'Mark\u2026', () => markMany(name, l)); k.title = 'Mark everything in ' + name; k.disabled = !of; top.append(k); i.style.width = (of ? 100 * done / of : 0) + '%'; bar.append(i); box.append(top, el('p', 'Chests ' + a.join('/') + ', collectibles ' + b.join('/')), bar); d.append(box);
+    t.append(el('span', name), el('em', of ? share(done, of) : '\u2013')); top.append(t); const k = el('button', 'Mark\u2026', () => markMany(name, l)); k.title = 'Mark everything in ' + name; k.disabled = !of; top.append(k); const open = unfoldedZones.has(name), fold = el('button', open ? '\u25be' : '\u25b8', () => { open ? unfoldedZones.delete(name) : unfoldedZones.add(name); refresh(); }, 'fold'); fold.title = open ? 'Hide the types' : 'Show each type'; fold.setAttribute('aria-label', fold.title + ' in ' + name); fold.setAttribute('aria-expanded', open); fold.disabled = !of; top.prepend(fold); i.style.width = (of ? 100 * done / of : 0) + '%'; bar.append(i); box.append(top, el('p', 'Chests ' + a.join('/') + ', collectibles ' + b.join('/')), bar); d.append(box);
+    if (open) { const by = new Map(); for (const m of l) { if (!by.has(m.type)) by.set(m.type, []); by.get(m.type).push(m); } for (const g of ['chests', 'collect']) for (const [t, k] of [...by].filter(q => q[0].group === g).sort((a, b) => a[0].name.localeCompare(b[0].name))) box.append(kind(name, t, k)); }
   };
   d.append(el('p', q ? 'Click a name to go there.' : SUB[MAP.id] ? 'The sub-areas are still downloading.' : 'The game does not divide this map any further.')); one('All of ' + called(MAP), all, () => { if (me && opt.follow) setOpt('follow', false); fitAll(); });
   if (q) { const by = q.names.map(() => []); for (const m of all) by[q.of(m.x, m.y)].push(m); q.names.forEach((n, i) => q.at[i] && one(n, by[i], () => goSub(n))); }
   list.append(d);
+}
+/* One type in one area. Its button marks all of them, or takes the marks off once all are collected. */
+function kind(name, t, l) {
+  const n = l.filter(m => got.has(m.id)).length, full = n === l.length, d = el('div', undefined, null, 'kind' + (full ? ' full' : '')), b = el('button', full ? 'Unmark all' : 'Mark all', () => bulk(name, l, !full, t.name)); b.title = (full ? 'Mark every ' + t.name + ' in ' + name + ' as not collected' : 'Mark every ' + t.name + ' in ' + name + ' as collected'); b.setAttribute('aria-label', b.title);
+  d.append(icon(t), el('span', t.name), el('em', n + '/' + l.length), b); return d;
 }
 function markMany(name, l) {
   const box = $('many'), text = (n, w) => n + ' ' + w + (n === 1 ? '' : 's'), left = l.filter(m => !got.has(m.id)), seen = left.filter(m => on.has(m.type.name)), done = l.length - left.length, count = q => { const a = q.filter(m => m.type.group === 'chests').length, b = q.length - a; return [a && text(a, 'chest'), b && text(b, 'collectible')].filter(Boolean).join(' and '); }, col = el('div', undefined, null, 'stack'), act = (t, q, yes, cls) => col.append(el('button', t, () => { box.close(); bulk(name, q, yes); }, cls));
   if (left.length) act('Mark all as collected: ' + count(left), left, true, 'main'); if (seen.length && seen.length < left.length) act('Only the types shown on the map: ' + count(seen), seen, true); if (done) act('Mark all as not collected: ' + count(l.filter(m => got.has(m.id))), l, false); col.append(el('button', 'Cancel', () => box.close()));
   box.replaceChildren(el('h2', name), el('p', 'Undo takes it back.'), col); box.showModal();
 }
-function bulk(name, l, yes) {
-  const ids = l.filter(m => got.has(m.id) !== yes).map(m => m.id); if (!ids.length) return; ids.forEach(i => yes ? got.add(i) : got.delete(i)); past.push({all: ids, had: !yes, name}); if (past.length > 100) past.shift();
-  save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); say(ids.length + ' in ' + name + (yes ? ' marked as collected.' : ' marked as not collected.') + ' Undo takes it back.', 'ok');
+function bulk(name, l, yes, type) {
+  const ids = l.filter(m => got.has(m.id) !== yes).map(m => m.id); if (!ids.length) return; ids.forEach(i => yes ? got.add(i) : got.delete(i)); const where = (type ? type + ' in ' : 'in ') + name; past.push({all: ids, had: !yes, name: where}); if (past.length > 100) past.shift();
+  save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); say(ids.length + ' ' + where + (yes ? ' marked as collected.' : ' marked as not collected.') + ' Undo takes it back.', 'ok');
 }
 
 /* ---------- Photos ---------- */
