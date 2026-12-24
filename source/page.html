@@ -61,7 +61,7 @@ dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog
 .prog{padding:6px 6px 10px}.prog div{height:6px;background:var(--raise);border-radius:3px;margin-top:5px;overflow:hidden}.prog i{display:block;height:100%;background:var(--gold)}
 .prog b{font-weight:400;float:right;color:var(--dim)}.pad{padding:6px}.pad p{margin:0 0 10px;color:var(--dim)}
 .dots{display:flex;flex-wrap:wrap;gap:8px}.dots button{width:34px;height:34px;padding:0;border-radius:50%;border:2px solid var(--line)}.dots button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:2px}.show{width:80px;height:80px;align-self:center;background:var(--raise);border-radius:6px}.own{display:flex;align-items:center;gap:10px;margin-top:6px}.own input{width:54px;height:32px;padding:2px;background:var(--raise);border:1px solid var(--line);border-radius:4px;cursor:pointer}
-.stack{display:flex;flex-direction:column;gap:6px}
+.stack{display:flex;flex-direction:column;gap:6px}.today h3{margin:8px 0 0;font-size:13px;color:var(--dim);font-weight:600}.today h3:first-child{margin-top:0}.today>b{font-size:17px}.today p{margin:0 0 4px}.line{display:flex;gap:10px;justify-content:space-between}.line span{min-width:0}.line em{font-style:normal;color:var(--dim);text-align:right;flex:none}
 #next{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}#next span{flex:1 1 180px;min-width:0;font-weight:600}
 #hud{right:12px;bottom:104px;width:46px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--panel);z-index:4}#hud svg{width:20px;height:20px}
 #floors{right:12px;bottom:152px;width:176px;max-height:calc(100vh - 300px);overflow:auto;padding:6px;display:flex;flex-direction:column;gap:3px;z-index:3}#floors h3{margin:5px 6px 3px;font-size:12px;font-weight:600;color:var(--dim)}#floors button{text-align:left;padding:6px 10px;background:none;border-color:transparent}#floors button[aria-pressed=true]{background:var(--raise);border-color:var(--gold)}
@@ -434,7 +434,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 31;
+const APP = 32;
 /* In the miniplayer the controls of the map live in a menu of their own (shade), apart from its own looks. */
 let shade = null; const $ = id => shade && shade.getElementById(id) || document.getElementById(id), hitOf = e => e.composedPath()[0];
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
@@ -611,7 +611,9 @@ window.WUWA_MARKERS = (id, b64) => waiting['m' + id](b64);
 window.WUWA_LOOK = (id, part, pics) => waiting['l' + id + part](pics);
 const utf = b => new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0)));
 /* The official map is in Chinese. Names come from wuthering.gg by icon, or from this list. */
-const EN = {CS_01: 'Resonance Nexus', CS_02: 'Resonance Beacon', qzx_01: 'Supply Chest (Basic)', qzx_02: 'Supply Chest (Standard)', qzx_03: 'Supply Chest (Advanced)', qzx_04: 'Supply Chest (Premium)', sx: 'Sonance Casket', sx_lgn: 'Sonance Casket: Ragunna', sx_qq: 'Sonance Casket: Septimont', cx_01: 'Tidal Heritage (Blue)', cx_02: 'Tidal Heritage (Purple)', cx_03: 'Tidal Heritage (Golden)', gjd: 'Viewpoint', xsd: 'Mutterfly', fsc: 'Frostbug', Play_12: 'Windchimer', FCRK: 'Cave Entrance', YMRK: 'Hidden Entrance', MT: 'Dock', cbd: 'Treasure Spot', GDLZT: 'Gondola Platform', hcjs: 'Boat Race', fyjs: 'Wing Race', 49: 'Race Challenge', 46: 'Hot Spring', Play_10: 'Tactical Hologram', Play_06: 'Tower of Adversity', Play_01: 'Simulation Training', IconMap_WYQ: 'Tacet Field', myjl: 'Nightmare Nest'};
+const EN = {CS_01: 'Resonance Nexus', CS_02: 'Resonance Beacon', qzx_01: 'Supply Chest (Basic)', qzx_02: 'Supply Chest (Standard)', qzx_03: 'Supply Chest (Advanced)', qzx_04: 'Supply Chest (Premium)', sx: 'Sonance Casket', sx_lgn: 'Sonance Casket: Ragunna', sx_qq: 'Sonance Casket: Septimont', cx_01: 'Tidal Heritage (Blue)', cx_02: 'Tidal Heritage (Purple)', cx_03: 'Tidal Heritage (Golden)', gjd: 'Viewpoint', xsd: 'Mutterfly', fsc: 'Frostbug', Play_12: 'Windchimer', FCRK: 'Cave Entrance', YMRK: 'Hidden Entrance', MT: 'Dock', cbd: 'Treasure Spot', GDLZT: 'Gondola Platform', hcjs: 'Boat Race', fyjs: 'Wing Race', 49: 'Race Challenge', 46: 'Hot Spring', Play_10: 'Tactical Hologram', Play_06: 'Tower of Adversity', Play_01: 'Simulation Training', IconMap_WYQ: 'Tacet Field', myjl: 'Nightmare Nest',
+  /* Sierra Buffalo. The game's own names, except for the two Forgery Challenges and the counter, which are translations. */
+  4029: 'Tactical Hologram: Shadow Reel', 4030001: 'Forgery Challenge: Noon Training Ground', 4030002: 'Forgery Challenge: Midnight Hunt', 5046: 'Ceto', 5047: 'Polemos', 5048: 'Satoris', 7015: 'Dust Plains Tacet Discord Nest', 310001050: 'Outlaw', 310001060: 'Deep Digger', 310001070: 'Mirabelle MBD-01', 310001140: 'Mirabelle MBD-01: Fractured', 310001080: 'Scavenging Miner', 310001090: 'Scavenging Miner: Fractured', 310001100: 'R8-DIO LDR600', 310001110: 'R8-DIO LDR600: Fractured', 310001120: 'Boomie Zoomie', 310001130: 'Boomie Zoomie: Fractured', 320000720: 'Wreckborn Siren', 320000730: 'Wreckborn Siren: Fractured', 320000740: 'Wreck Shark', 320000750: 'Wreck Shark: Blast', 320000760: 'Wreck Shark: Swift', 320000770: 'Iron Roar', 320000780: 'Iron Roar: Fractured', 320000790: 'Ibar V2: Laser', 320000800: 'Ibar V2: Blast', 320000810: 'Spiny Saucer', 42601660: '"Blood and Marrow"', 42601670: '"Lucky Gold"', 42601680: 'Inverse Crystal', 42601710: 'Butterfruit', 42601730: 'Tumbleglobe', 42601740: 'Tongue Bloomstalk', 42601750: 'Coral Salt', 42601760: 'Nightwatch Ginseng', T_IconC_SM_Gat_25A_UI: 'Lemongrass', 4010001: 'Buffalo Saloon Bar', 4010002: 'Moose Mercantile', 4010003: 'The Hungry House', 4010004: "Fixin' Time", 4010006: 'Select Collectibles Counter', 4010007: 'Long Beach Drive-In Snack Truck', 88: 'Treasure Spot', jczs1: 'Old War Scar Trial', jczs2: 'Old War Scar Trial', jczs3: 'Old War Scar Trial', jczs4: 'Old War Scar Trial', jczs5: 'Old War Scar Trial', jczs6: 'Old War Scar Trial', jczs7: 'Old War Scar Trial', jczs8: 'Old War Scar Trial', jczs9: 'Old War Scar Trial', jczs10: 'Old War Scar Trial', jczs11: 'Old War Scar Trial', jczs12: 'Old War Scar Trial'};
 let picNames = {};
 function official(o) {
   const all = JSON.parse(utf(o.position)), info = {}, more = []; const walk = l => (l || []).forEach(c => { if (c.tableName) info[c.id] = c; walk(c.children); }); try { walk(JSON.parse(utf(o.catalog))); } catch (e) {}
@@ -652,7 +654,7 @@ async function learnNames() {
 /* ---------- Underground ---------- */
 /* Which official map a region is on. All others are parts of the main world, 8. */
 const STATE = {'tethys-deep': '900', 'vault-underground': '902', avinoleum: '903', fabricatorium: '905', 'lahai-roi': '906', 'dimmr-plains': '909', 'chronorift-metropolis': '910', 'simulacrum-nexus': '912'};
-/* Region, English name and floor names of each underground area. The game's own names, except for Sierra Buffalo (66 and up), which are translations. */
+/* Region, English name and floor names of each underground area. The game's own names; only the floors of 78 are translations. */
 const HU = 'huanglong', RI = 'rinascita', SE = 'septimont', SA = 'sanguis', RO = 'roya-frostlands', ME = 'mengzhou', BU = 'official-5-8', TE = 'tethys-deep', VA = 'vault-underground', LA = 'lahai-roi', DI = 'dimmr-plains', NE = 'simulacrum-nexus';
 const AREAS = {
   1: [HU, "Truthseeker's Pass", 'Upper', 'Middle', 'Lower'], 2: [HU, 'Woodveil Hall', 'Upper', 'Middle', 'Lower'], 3: [HU, 'Mianloong Chamber', 'Upper', 'Lower'], 7: [HU, "Tiger's Maw: Dust-Sealed Track"],
@@ -660,7 +662,7 @@ const AREAS = {
   20: [SE, "Ashen Dragon's Crypt", 'Upper', 'Lower'], 21: [SE, 'Minos Sewers'], 23: [SA, 'Sanctum of Quietude'], 24: [SA, 'Howlfang Lair'], 25: [SA, 'Maroonwood Crypt'], 26: [SA, 'Maroonwood Maw'], 27: [SA, 'Erosion Cavern'],
   44: [RO, 'SkyArk Space Station', 'Main', 'Restricted Zone', 'Lab 1', 'Lab 2'], 45: [RO, 'Observation Passage'], 46: [RO, 'Everfrost Cavern'], 47: [RO, 'Ginnungamere'], 48: [RO, 'Upphaf Life Chamber'],
   54: [ME, 'Central Workshop'], 55: [ME, 'Snare Platform'], 56: [ME, 'Lockpit', '3F', '2F', '1F', 'Fogveil Pivot'], 57: [ME, 'Fogveil Cavern'], 58: [ME, 'Fogveil Pagoda', 'Upper', 'Lower'], 59: [ME, 'Secret Entrance'],
-  66: [BU, 'Rustbone Outpost'], 67: [BU, "Falcon's Eye"], 68: [BU, 'Bonerot Cave'], 69: [BU, 'Lantern Sea Cave'], 70: [BU, 'Sunlight Cave'], 71: [BU, 'Brown Coral Cave'], 72: [BU, 'Red Coral Cave'], 73: [BU, 'Red Velvet Road'], 74: [BU, 'Skyspring Mountain'], 75: [BU, 'Skyspring Mountain North'], 76: [BU, 'Connaught Tunnel'], 77: [BU, 'Blind Cave'], 78: [BU, 'Orea Sea', 'Surface waters', 'Middle', 'Overview', 'Bottom', 'Abyss'], 79: [BU, 'Tunnel of Lost Dreams'],
+  66: [BU, 'Rustbone Outpost'], 67: [BU, "Falcon's Eye"], 68: [BU, 'Bonechill Cavern'], 69: [BU, 'Lantern Grotto'], 70: [BU, 'Sunlight Cavern'], 71: [BU, 'Brown Coral Cave'], 72: [BU, 'Crimson Coral Cave'], 73: [BU, 'Red Velvet Passage'], 74: [BU, 'Mount Archspring'], 75: [BU, 'Northern Mount Archspring'], 76: [BU, 'Connett Tunnel'], 77: [BU, 'Blind Cavern'], 78: [BU, 'Aureus Sea', 'Surface waters', 'Middle', 'Overview', 'Bottom', 'Abyss'], 79: [BU, 'Forsaken Dreams Tunnel'],
   4: [TE, 'Bank of Life', '2F', '1F'], 5: [TE, 'Error Cell', '1F', 'B1'], 6: [TE, 'Eidoscope: Secret Room'], 14: [VA, 'Echo Station Interior'], 15: [VA, 'Precious Metals and Artworks Depository', '1F', '2F', '3F', '4F'], 16: [VA, 'Echo Depository', '1F', '2F', '3F', '4F'], 17: [VA, 'Unknown Vault Area'], 22: ['fabricatorium', 'Energy Hub: Lower Tier'],
   30: [LA, 'Startorch Academy', 'Square', 'Teaching Zone', 'Freight Zone', 'Recreational Zone'], 31: [LA, 'Submerged Tunnel'], 32: [LA, 'Orbit Valley Pass: North'], 33: [LA, 'Orbit Valley Pass: Main'], 34: [LA, 'Orbit Valley Pass: South'], 35: [LA, 'Lightfall Tunnel'], 36: [LA, 'Riseway-Sundermere Corridor: Underground'], 37: [LA, 'Riseway-Sundermere Corridor: Riseway Base'], 38: [LA, 'Spacetrek-Bjartr Corridor'], 39: [LA, "The Solistree's Core"], 40: [LA, 'The First Solistree', '1F', '2F', '3F'], 41: [LA, 'The Second Solistree', '1F', '2F', '3F'], 42: [LA, 'The Third Solistree', '1F', '2F'], 43: [LA, 'The Fourth Solistree', '1F', '2F'],
   49: [DI, "Tomorrow's Horizon"], 50: [DI, 'Stalaglow Cavern'], 51: [DI, 'Nevermore Halls'], 52: [DI, 'Voidthirst Cradle', 'Entrance', '1F', '2F'], 53: [DI, 'Rustbound Hillside'],
@@ -673,7 +675,13 @@ const stateOf = d => d.flat ? d.id.split('-')[2] : STATE[d.id] || '8';
 /* Metres of the official map to metres of a region. */
 const shiftOf = d => [d.startX - d.xOff / 1e4, d.startY - d.yOff / 1e4];
 async function notes(d) { const s = stateOf(d); if (!(s in floorNotes)) { await fetchNote('data/floors/' + s + '.js'); if (!(s in floorNotes)) floorNotes[s] = null; } return floorNotes[s]; }
-async function made(d) {
+/* Chests that the list has twice: the one that stays, and its double. Checked against the official map, which has one chest there. Marking one marks both. */
+const DOUBLES = {"huanglong": [["Supply Chest (Standard):-43812:115714", "Supply Chest (Advanced):-43832:115973"], ["Supply Chest (Scattered):-91416:277909", "Supply Chest (Scattered):-91418:277926"], ["Supply Chest (Scattered):-91017:279696", "Supply Chest (Scattered):-91019:279598"], ["Supply Chest (Scattered):-91017:279696", "Supply Chest (Scattered):-91021:279694"], ["Supply Chest (Scattered):-97690:303756", "Supply Chest (Scattered):-97641:303752"], ["Supply Chest (Scattered):-97690:303756", "Supply Chest (Scattered):-97735:303772"], ["Tidal Heritage (Golden):62120:-89440", "Tidal Heritage (Golden):61851:-89216"], ["Tidal Heritage (Golden):-61400:43620", "Tidal Heritage (Golden):-61360:43580"]], "riccioli-island": [["Supply Chest (Basic):731208:403721", "more:67aeddca81e64a00013fa7ba"], ["Supply Chest (Basic):739126:348000", "more:67aeddb629e6040001f81550"], ["Supply Chest (Basic):691828:292311", "more:67aedda181e64a00013fa7b9"], ["Supply Chest (Basic):709861:276211", "more:67aedd9929e6040001f8154c"], ["Supply Chest (Basic):736331:283825", "more:67aedd91535ac80001b9cf1c"]], "lahai-roi": [["Supply Chest (Basic):-129044:-870664", "Supply Chest (Standard):-129021:-870933"], ["Tidal Heritage (Purple):-140223:-545069", "Tidal Heritage (Golden):-140249:-545413"]], "dimmr-plains": [["Supply Chest (Standard):114069:70907", "Supply Chest (Basic):114044:71153"], ["Supply Chest (Standard):118219:63589", "Supply Chest (Basic):118069:63913"], ["Supply Chest (Basic):114548:-3718", "Supply Chest (Basic):114681:-3586"], ["Supply Chest (Basic):-34115:40654", "Supply Chest (Standard):-34197:40798"], ["Supply Chest (Basic):-33084:75483", "Supply Chest (Standard):-32807:75717"], ["Tidal Heritage (Purple):-4459:127007", "Tidal Heritage (Purple):-4311:127183"]], "roya-frostlands": [["Supply Chest (Standard):-11962:-767097", "Supply Chest (Advanced):-11965:-767098"], ["Supply Chest (Standard):-101744:-697084", "Supply Chest (Advanced):-101730:-697090"], ["Supply Chest (Standard):45655:-657568", "Supply Chest (Advanced):45655:-657568"], ["Supply Chest (Advanced):-103312:-743876", "Supply Chest (Standard):-103307:-743878"]]};
+const twin = new Map(Object.entries(DOUBLES).flatMap(([d, l]) => l.map(([a, b]) => [d + ':' + b, d + ':' + a])));
+/* Progress on a double moves to the one that stays. */
+function untwin() { let n = 0; for (const [b, a] of twin) { if (got.delete(b)) { got.add(a); n++; } if (skips.delete(b)) skips.add(a); } return n; }
+async function made(d) { const l = await madeAll(d); for (const t of l) t.list = t.list.filter(m => !twin.has(m.id)); return l.filter(t => t.list.length); }
+async function madeAll(d) {
   const l = build(d, await pull('data/' + d.id + '/markers.js?' + d.stamp, 'm' + d.id)), s = stateOf(d);
   await notes(d); try { withExtra(d, l); if (floorNotes[s]) { caves[d.id] = cavesOf(d, floorNotes[s]); return withFloors(d, l, floorNotes[s]); } } catch (e) { console.warn('floors', d.id, e); } caves[d.id] = []; return l;
 }
@@ -1000,9 +1008,49 @@ function editPin(n, fresh) {
   name.onkeydown = e => { if (e.key === 'Enter') keep(); }; row.style.cssText = 'display:flex;gap:6px'; row.append(el('button', 'Save', keep, 'main'), el('button', 'Cancel', () => fresh ? close() : showPop({pin: n})));
   const col = el('div', undefined, null, 'col'); col.append(name, note, dots, row); p.replaceChildren(el('h3', fresh ? 'New pin' : 'Edit pin'), col); p.classList.remove('pic'); p.hidden = false; place(); name.focus(); name.select();
 }
+/* ---------- Session summary ---------- */
+/* What was collected on which day and how long it took. Only today has the single markers, so that taking one back counts too; older days keep the totals. Marking a whole area does not count, because that is catching up. */
+let days = load('wuwa-days', {}), lastPlay = Date.now(), lastMark = 0, walkedAt = 0; const run = {n: 0, ms: 0};
+const dayName = (t = Date.now()) => { const d = new Date(t); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
+const sum = q => { const o = {chests: q.chests || 0, collect: q.collect || 0, ms: q.ms || 0, maps: {...q.maps}}; for (const [, d, , g] of q.got || []) { if (!TICK[g]) continue; o[g]++; o.maps[d] = (o.maps[d] || 0) + 1; } o.n = o.chests + o.collect; return o; };
+/* Reads what is saved first, because another map window may have added something. */
+function diary(change) {
+  const all = load('wuwa-days', {}), k = dayName(), q = all[k] = all[k] || {got: [], ms: 0}; change(q); for (const n in all) if (n !== k && all[n].got) { const {n: x, ...o} = sum(all[n]); all[n] = o; }
+  for (const n of Object.keys(all).sort().slice(0, -60)) delete all[n]; days = all; store('wuwa-days', all);
+}
+function noteMark(m, yes) {
+  if (!TICK[m.type.group]) return; const now = Date.now();
+  diary(q => { const i = q.got.findIndex(a => a[0] === m.id); if (yes) { if (i < 0) { q.got.push([m.id, MAP.id, m.type.name, m.type.group]); run.n++; } } else if (i >= 0) { q.got.splice(i, 1); run.n = Math.max(0, run.n - 1); }
+    /* Without tracking, the time between marks is what there is to go by. */
+    if (yes && !stream && now - lastMark < 6e5) { q.ms += now - lastMark; run.ms += now - lastMark; } }); if (yes) lastMark = now;
+}
+/* Time counts while you are tracked and have moved or marked something in the last 3 minutes. */
+function played() { const now = Date.now(), gap = Math.min(now - lastPlay, 90000); lastPlay = now; if (!stream || !me || performance.now() - seenAt > 5000 || now - Math.max(walkedAt, lastMark) > 18e4) return; run.ms += gap; diary(q => { q.ms += gap; }); }
+if (!MINI) setInterval(played, 20000);
+/* Days from a backup: of each day the fuller one stays. */
+function mixDays(o) { if (!o || typeof o !== 'object') return; const all = load('wuwa-days', {}); for (const k in o) if (/^\d{4}-\d\d-\d\d$/.test(k) && o[k] && (!all[k] || sum(o[k]).n > sum(all[k]).n)) all[k] = {ms: +o[k].ms || 0, maps: o[k].maps || {}, chests: +o[k].chests || 0, collect: +o[k].collect || 0, ...(Array.isArray(o[k].got) ? {got: o[k].got} : k === dayName() ? {got: []} : {})}; days = all; store('wuwa-days', all); }
+const long = ms => { const m = Math.round(ms / 6e4); return m < 1 ? 'less than a minute' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : ''); };
+const some = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+function summary(list) {
+  days = load('wuwa-days', {}); const k = dayName(), q = days[k] || {got: []}, t = sum(q), box = el('div', undefined, null, 'pad stack today'); box.append(el('h3', 'Today'));
+  if (!t.n) box.append(el('p', 'Nothing collected yet today.' + (t.ms > 6e4 ? ' You have played ' + long(t.ms) + '.' : '')));
+  else {
+    box.append(el('b', t.n + ' collected' + (t.ms > 6e4 ? ' in ' + long(t.ms) : ''))); const by = new Map(); for (const a of q.got || []) by.set(a[2], (by.get(a[2]) || 0) + 1);
+    box.append(el('p', [t.chests && some(t.chests, 'chest'), t.collect && some(t.collect, 'collectible')].filter(Boolean).join(' and ') + (t.ms > 6e5 ? ', about ' + Math.round(t.n / t.ms * 36e5) + ' an hour' : '') + '.'));
+    for (const [n, c] of [...by].sort((a, b) => b[1] - a[1])) { const d = el('div', undefined, null, 'line'); d.append(el('span', n), el('em', c)); box.append(d); }
+  }
+  /* What is left, for the maps of today and the one that is open. */
+  box.append(el('h3', 'Left to collect')); const ids = [...new Set([MAP.id, ...Object.keys(t.maps)])], rows = inOrder(REG.filter(r => ids.includes(r.id)));
+  for (const r of rows) {
+    const d = el('div', undefined, null, 'line'), e = el('em', '\u2026'), put = () => { const left = g => sets[r.id].filter(t => t.group === g).reduce((n, t) => n + t.list.length - doneIn(t), 0), a = left('chests'), b = left('collect'); e.textContent = a + b ? [a && some(a, 'chest'), b && some(b, 'collectible')].filter(Boolean).join(', ') : 'all done'; };
+    d.append(el('span', called(r)), e); box.append(d); if (sets[r.id]) put(); else made(r).then(l => { sets[r.id] = sets[r.id] || l; put(); }, () => { e.textContent = '\u2013'; });
+  }
+  const old = Object.keys(days).filter(n => n !== k && sum(days[n]).n).sort().reverse().slice(0, 7); if (old.length) { box.append(el('h3', 'Earlier')); for (const n of old) { const o = sum(days[n]), d = el('div', undefined, null, 'line'); d.append(el('span', new Date(n + 'T12:00').toLocaleDateString('en', {weekday: 'short', month: 'short', day: 'numeric'})), el('em', o.n + (o.ms > 6e4 ? ' in ' + long(o.ms) : ''))); box.append(d); } }
+  list.append(box);
+}
 function tick(m, only) {
   if (MINI) return act('tick', m.id);
-  const had = got.has(m.id); if (had && only) return; had ? got.delete(m.id) : got.add(m.id); if (had) calm = m; forget([m.id], had);
+  const had = got.has(m.id); if (had && only) return; had ? got.delete(m.id) : got.add(m.id); if (had) calm = m; forget([m.id], had); noteMark(m, !had);
   past.push({m, had}); if (past.length > 100) past.shift(); save('wuwa-got', [...got]); nearest(); refresh();
 }
 function leave(m) { if (MINI) return act('leave', m.id); skips.add(m.id); past.push({m, skip: true}); save('wuwa-skip', [...skips]); nearest(); refresh(); say('Skipped: ' + m.type.name, 'ok'); }
@@ -1012,7 +1060,7 @@ function undo() {
   if (MINI) return act('undo');
   const a = past.pop(); if (!a) return;
   if (a.all) { a.all.forEach(i => a.had ? got.add(i) : got.delete(i)); if (!a.had) forget(a.all); save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); return say('Taken back: ' + a.all.length + ' ' + a.name + (a.had ? ' are collected again.' : ' are not collected.'), 'ok'); }
-  if (a.skip) { skips.delete(a.m.id); save('wuwa-skip', [...skips]); } else { a.had ? got.add(a.m.id) : got.delete(a.m.id); if (!a.had) { calm = a.m; forget([a.m.id]); } save('wuwa-got', [...got]); }
+  if (a.skip) { skips.delete(a.m.id); save('wuwa-skip', [...skips]); } else { a.had ? got.add(a.m.id) : got.delete(a.m.id); if (!a.had) { calm = a.m; forget([a.m.id]); } noteMark(a.m, a.had); save('wuwa-got', [...got]); }
   nearest(); refresh(); if (popped && popped.m) drawPop(); say('Taken back: ' + a.m.type.name + (a.skip ? ' is no longer skipped' : a.had ? ' is collected again' : ' is not collected'), 'ok');
 }
 $('undo').onclick = undo; $('nextgot').onclick = () => { if (near) tick(near, true); }; $('nextskip').onclick = () => { if (near) leave(near); };
@@ -1064,7 +1112,7 @@ function refresh() {
     browserPart(d);
     list.append(d);
   } else {
-    const a = el('div', undefined, null, 'pad stack'); a.append(el('button', 'Show all maps', allMaps)); if (skips.size) a.append(el('button', 'Bring back ' + skips.size + ' skipped', () => { skips.clear(); past = past.filter(a => !a.skip); save('wuwa-skip', []); nearest(); refresh(); })); list.append(a);
+    const a = el('div', undefined, null, 'pad stack'); summary(list); a.append(el('button', 'Show all maps', allMaps)); if (skips.size) a.append(el('button', 'Bring back ' + skips.size + ' skipped', () => { skips.clear(); past = past.filter(a => !a.skip); save('wuwa-skip', []); nearest(); refresh(); })); list.append(a);
     for (const t of types.filter(t => TICK[t.group])) { const n = doneIn(t), d = el('div', undefined, null, 'prog'); const bar = el('div'), i = el('i'); i.style.width = 100 * n / t.list.length + '%'; bar.append(i); d.append(el('b', n + '/' + t.list.length), el('span', t.name), bar); list.append(d); }
     const d = el('div', undefined, null, 'pad stack');
     d.append(el('p', lateText())); d.lastChild.id = 'latetext'; const gone = lostNow().length; if (gone) d.append(el('button', 'Add back ' + gone + ' from older backups', bringBack)); d.append(...autoText(),  el('button', 'Back up to a file', backup), el('button', 'Restore from a file', restore));
@@ -1326,9 +1374,9 @@ if (!MINI) addEventListener('pagehide', () => { if (lateTimer && news.door) navi
 const lateText = () => 'Every change is saved in this browser at once' + (lateAt ? ', and in a file on your PC (last at ' + new Date(lateAt).toLocaleTimeString('en', {hour: 'numeric', minute: '2-digit', second: '2-digit'}) + ').' : ' and, while WuWa Map runs, in a file on your PC.');
 /* Collected in an older backup, but not now, and not taken off by hand. */
 let lostNote = [], ignored = new Set(load('wuwa-ignore', []));
-const lostNow = () => lostNote.filter(([i]) => !got.has(i) && !ignored.has(i));
+const lostNow = () => lostNote.filter(([i]) => !got.has(i) && !ignored.has(i) && !(twin.has(i) && (got.has(twin.get(i)) || ignored.has(twin.get(i)))));
 const forget = (ids, yes = true) => { let n = 0; for (const i of ids) if (yes ? !ignored.has(i) && ignored.add(i) : ignored.delete(i)) n++; if (n) save('wuwa-ignore', [...ignored]); };
-function bringBack() { if (MINI) return act('bringBack'); const ids = lostNow().map(q => q[0]); if (!ids.length) return; ids.forEach(i => got.add(i)); past.push({all: ids, had: false, name: 'from older backups'}); save('wuwa-got', [...got]); nearest(); refresh(); say(ids.length + (ids.length === 1 ? ' marker is' : ' markers are') + ' back. Undo takes that back.', 'ok'); }
+function bringBack() { if (MINI) return act('bringBack'); const ids = [...new Set(lostNow().map(q => twin.get(q[0]) || q[0]))]; if (!ids.length) return; ids.forEach(i => got.add(i)); past.push({all: ids, had: false, name: 'from older backups'}); save('wuwa-got', [...got]); nearest(); refresh(); say(ids.length + (ids.length === 1 ? ' marker is' : ' markers are') + ' back. Undo takes that back.', 'ok'); }
 function recover() {
   const k = kept[0], d = k && k.data;
   /* The file has changes of this same browser that the browser itself did not keep. */
@@ -1336,7 +1384,7 @@ function recover() {
   const l = lostNow(); if (!l.length || !got.size || asked) return; asked = true; const n = l.length, shut = () => { $('ask').hidden = true; $('askyes').textContent = 'Restore'; $('askno').textContent = 'No, start fresh'; };
   $('asktext').textContent = n + (n === 1 ? ' marker is' : ' markers are') + ' collected in a backup from ' + when(Math.max(...l.map(q => q[1]))) + ', but not in your progress now. Add ' + (n === 1 ? 'it' : 'them') + ' back?'; $('askyes').textContent = 'Add back'; $('askno').textContent = 'No, leave out'; $('ask').hidden = false; $('askyes').onclick = () => { shut(); bringBack(); }; $('askno').onclick = () => { shut(); forget(l.map(q => q[0])); refresh(); };
 }
-const allOf = () => ({wuwa: 1, at: Date.now(), from: who, last: load('wuwa-at', 0), got: [...got], pins, skips: [...skips], sets: filters, on: on ? [...on] : [], look: looksLike, opt});
+const allOf = () => ({wuwa: 1, at: Date.now(), from: who, last: load('wuwa-at', 0), got: [...got], pins, skips: [...skips], sets: filters, on: on ? [...on] : [], look: looksLike, opt, days});
 const texts = l => Array.isArray(l) && l.every(t => typeof t === 'string');
 function backup() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(allOf())], {type: 'application/json'}));
@@ -1349,7 +1397,7 @@ function takeBack(o) {
   got = new Set(o.got); pins = o.pins.filter(p => p && isFinite(p.x) && isFinite(p.y)).map(p => ({...p, name: String(p.name || 'My pin'), note: String(p.note || ''), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : PIN}));
   if (texts(o.skips)) skips = new Set(o.skips); if (Array.isArray(o.sets)) filters = o.sets.filter(f => f && f.name && texts(f.on) && texts(f.full)); if (texts(o.on) && o.on.length) { on = new Set(o.on); using = null; }
   if (o.look) for (const k of ['size', 'mini']) if (o.look[k] >= .5 && o.look[k] <= 1.8) looksLike[k] = +o.look[k]; if (o.look && /^#[0-9a-f]{6}$/i.test(o.look.arrow)) looksLike.arrow = o.look.arrow;
-  past = []; route = []; calm = null; save('wuwa-got', [...got]); save('wuwa-pins', pins); save('wuwa-skip', [...skips]); save('wuwa-sets', filters); save('wuwa-set', using); save('wuwa-on', [...on]); save('wuwa-look', looksLike); nearest(); refresh(); say('Backup restored.', 'ok');
+  past = []; route = []; calm = null; untwin(); mixDays(o.days); save('wuwa-got', [...got]); save('wuwa-pins', pins); save('wuwa-skip', [...skips]); save('wuwa-sets', filters); save('wuwa-set', using); save('wuwa-on', [...on]); save('wuwa-look', looksLike); nearest(); refresh(); say('Backup restored.', 'ok');
 }
 /* The program keeps backups in its own folder. It opens a door for a moment after it starts (status.js says where), and the page hands its progress over. If the browser refuses that, the page downloads one a day, which the program files away the next time it starts. */
 let handed = {at: 0, mark: ''}, kept = [], doors = {}, asked = false, backupNote = '';
@@ -1423,13 +1471,14 @@ $('track').onclick = async () => {
 };
 /* Nothing else to press: this waits for the minimap to show up, then finds you. Your last spot is tried first. */
 function begin() {
+  run.n = run.ms = 0; lastPlay = Date.now();
   arrowSeen = hidden = false; waitFrom = performance.now(); seekAt = foundAt = goneAt = 0; dia = 0; if (ring && !ring.hand) ring = null; skip = [];
   const l = load('wuwa-last', null); look(); lastSpot = l && REG.some(r => r.id === l.id) ? {x: l.x, y: l.y, id: l.id, last: true} : null; 
   /* The region that is open comes first: your last spot in it, the place you moved the map to, then all of it. */
   if (lastSpot && lastSpot.id === MAP.id) soon.push(lastSpot); if (panned) soon.push({x: view.x, y: view.y, id: MAP.id, last: true});
   say('Looking for your minimap\u2026');
 }
-function stopTrack() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); say('Tracking stopped.'); miniDirty = true; }
+function stopTrack() { played(); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); const n = run.n; say('Tracking stopped.' + (n ? ' ' + n + ' collected' + (run.ms > 6e4 ? ' in ' + long(run.ms) : '') + ' this time.' : ''), n ? 'ok' : ''); miniDirty = true; }
 function look() { soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + called(MAP) + ' map\u2026'); }
 /* The regions you were in lately are searched first. */
 function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; if (chosen && performance.now() > chosen.until) chosen = null; if (chosen) order = [chosen.id]; }
@@ -1620,7 +1669,7 @@ function look2(r) {
 }
 function move(r) {
   look2(r); seenAt = performance.now(); overEdge(); if (!reckon(r.x, r.y, sentAt)) return; toMe(); const {x, y} = me, still = held && Math.hypot(r.x - x, r.y - y) < .9; settled = still && r.s >= usual * .85 && r.asked ? {x: r.x, y: r.y} : null;
-  if (Math.hypot(x - me.hx, y - me.hy) > 2) { if (performance.now() - headAt > 1500) heading = Math.atan2(y - me.hy, x - me.hx); me.hx = x; me.hy = y; }
+  if (Math.hypot(x - me.hx, y - me.hy) > 2) { if (performance.now() - headAt > 1500) heading = Math.atan2(y - me.hy, x - me.hx); me.hx = x; me.hy = y; walkedAt = Date.now(); }
   lastSpot = {x, y, id: MAP.id, last: true}; if (opt.follow && !pd) { view.x = x; view.y = y; } nearest(); auto(); dirty = miniDirty = true; if (seenAt - lastSave > 4000) { lastSave = seenAt; save('wuwa-last', {id: MAP.id, x: Math.round(x), y: Math.round(y)}); }
 }
 /* Minimap circle. x and y are shares of the picture; r is a share of its height. */
@@ -1880,8 +1929,13 @@ async function listen() {
   try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); const bl = JSON.stringify([news.browsers, news.browser, !!news.door]); if (bl !== browsersSeen) { browsersSeen = bl; if (group === 'look' && MAP) refresh(); } if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } if (!movedIn) { movedIn = true; await moveIn(); recover(); } await askBrowser(); handOver(); await loadSubs(); } if (news.floors !== floorSeen) { const first = floorSeen === null; floorSeen = news.floors; if (!first && MAP) { floorNotes = {}; const f = level && level.floor.key; for (const k in caves) delete caves[k]; await remake(); for (const k in looks) { const d = REG.find(r => r.id === k); if (d) feedCaves(d); } if (f) setLevel(floorFor(f)); shapes(MAP); } } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
   setTimeout(listen, news.busy ? 2000 : 8000);
 }
+/* Types that used to be called "New enemy (number)" keep their place in the filters under their real name. */
+function rename() {
+  const real = n => { const m = /^New \w+ \((.+)\)$/.exec(n); return m && EN[m[1]] || n; }, fix = l => [...new Set(l.map(real))], same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i]);
+  if (on) { const l = [...on], n = fix(l); if (!same(l, n)) { on = new Set(n); save('wuwa-on', n); } } const f = filters.map(q => ({...q, on: fix(q.on)})); if (JSON.stringify(f) !== JSON.stringify(filters)) { filters = f; save('wuwa-sets', f); } const k = [...known], n = fix(k); if (!same(k, n)) { known = new Set(n); save('wuwa-known', n); }
+}
 async function start() {
-  bare(false);
+  bare(false); if (untwin()) { save('wuwa-got', [...got]); save('wuwa-skip', [...skips]); } rename();
   say('Getting the first map. This page fills in by itself.'); $('where').hidden = true; setOpt('follow', opt.follow); requestAnimationFrame(frame); await icons(); await regions().catch(e => say(e.message, 'bad')); listen();
 }
 addEventListener('load', MINI ? startMini : start);
