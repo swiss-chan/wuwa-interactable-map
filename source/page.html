@@ -409,13 +409,21 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 29;
-const $ = id => document.getElementById(id);
+const APP = 30;
+/* In the miniplayer the controls of the map live in a menu of their own (shade), apart from its own looks. */
+let shade = null; const $ = id => shade && shade.getElementById(id) || document.getElementById(id), hitOf = e => e.composedPath()[0];
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 /* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
 const MINI = location.hash === '#mini';
-const save = (k, v) => { if (MINI && !['wuwa-minibare', 'wuwa-minizoom', 'wuwa-miniopen'].includes(k)) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
-function say(t, c) { $('status').textContent = t; $('status').className = c || ''; $('hud').classList.toggle('alert', c === 'bad'); }
+/* What has to survive two open maps: each window only adds and takes away what it changed itself. */
+const MERGED = {'wuwa-got': 1, 'wuwa-skip': 1, 'wuwa-pins': 1}, SHARED = ['wuwa-on', 'wuwa-set', 'wuwa-sets', 'wuwa-pins', 'wuwa-look', 'wuwa-opt', 'wuwa-skip', 'wuwa-browser', 'wuwa-ignore'];
+const save = (k, v) => {
+  if (MINI && SHARED.includes(k)) return act('set', {k, v});
+  if (!MINI && MERGED[k]) v = merged(k, v); store(k, v); if (!MINI && MERGED[k]) { store('wuwa-at', Date.now()); lateSoon(); }
+};
+const store = (k, v) => { if (MINI && !['wuwa-minibare', 'wuwa-minizoom', 'wuwa-miniopen'].includes(k)) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
+let said = null;
+function say(t, c) { said = [t, c]; if (MINI && pip) pip.toast(t, c); $('status').textContent = t; $('status').className = c || ''; $('hud').classList.toggle('alert', c === 'bad'); }
 
 const GROUPS = [['travel', 'Travel'], ['chests', 'Chests'], ['collect', 'Collectibles'], ['materials', 'Materials'], ['enemies', 'Enemies'], ['bosses', 'Challenges'], ['quests', 'Quests & other']];
 const TICK = {chests: 1, collect: 1};
@@ -430,6 +438,23 @@ let here = null, route = [], routeMin = 0, past = [], calm = null, skips = new S
 /* Saved filters. "full" names groups that are shown completely, so they also fit maps with other marker types. */
 const READY = [{name: 'Chests', full: ['chests'], on: []}, {name: 'Chests and collectibles', full: ['chests', 'collect'], on: []}, {name: 'Travel', full: ['travel'], on: []}, {name: 'Materials', full: ['materials'], on: []}];
 let filters = load('wuwa-sets', []), using = load('wuwa-set', null);
+/* What this window last knew to be saved. */
+const pinMap = l => new Map(l.map(p => [p.id, JSON.stringify(p)])), base = {'wuwa-got': new Set(got), 'wuwa-skip': new Set(skips), 'wuwa-pins': pinMap(pins)};
+function merged(k, v) {
+  const was = base[k], there = load(k, []);
+  if (k === 'wuwa-pins') { const now = pinMap(v), out = pinMap(there); for (const [i, t] of now) if (was.get(i) !== t) out.set(i, t); for (const i of was.keys()) if (!now.has(i)) out.delete(i); base[k] = out; const l = [...out.values()].map(t => JSON.parse(t)); pins.splice(0, pins.length, ...l.map(p => pins.find(q => q.id === p.id && JSON.stringify(q) === JSON.stringify(p)) || p)); return l; }
+  const now = new Set(v), out = new Set(there), mine = k === 'wuwa-got' ? got : skips; for (const i of now) if (!was.has(i)) out.add(i); for (const i of was) if (!now.has(i)) out.delete(i); base[k] = new Set(out); for (const i of out) mine.add(i); for (const i of [...mine]) if (!out.has(i)) mine.delete(i); return [...out];
+}
+/* Another window of the map changed something. */
+if (!MINI) addEventListener('storage', e => {
+  if (e.key === null || !['wuwa-got', 'wuwa-skip', 'wuwa-pins', 'wuwa-on', 'wuwa-sets', 'wuwa-set'].includes(e.key) || !MAP) return; let v = null; try { v = JSON.parse(e.newValue); } catch (x) { return; }
+  if (e.key === 'wuwa-got' || e.key === 'wuwa-skip') {
+    /* Only what the other one changed, so that changes at the same moment are both kept. */
+    const mine = e.key === 'wuwa-got' ? got : skips, was = new Set(JSON.parse(e.oldValue || '[]')), now = new Set(v || []); for (const i of now) if (!was.has(i)) mine.add(i); for (const i of was) if (!now.has(i)) mine.delete(i);
+    base[e.key] = new Set(mine); if (mine.size !== now.size || [...mine].some(i => !now.has(i))) store(e.key, [...mine]);
+  } else if (e.key === 'wuwa-pins') { pins = v || []; base[e.key] = pinMap(pins); } else if (e.key === 'wuwa-on') { if (v) on = new Set(v); } else if (e.key === 'wuwa-sets') filters = v || []; else using = v;
+  route = []; nearest(); refresh(); if (popped && popped.m) drawPop();
+});
 const TABS = [...GROUPS, null, ['areas', 'Areas'], ['filters', 'Filters'], ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']];
 const COLORS = [['Green', '#6fd3a0'], ['Red', '#ff4d4d'], ['Orange', '#ff9a3c'], ['Yellow', '#ffe14d'], ['Cyan', '#4de1ff'], ['Blue', '#5a8dff'], ['Purple', '#b884ff'], ['Pink', '#ff7ac8'], ['White', '#ffffff']], PIN = '#ff9f7a';
 
@@ -785,7 +810,7 @@ function paint(c, w, h, v, small) {
     c.fillStyle = 'rgba(5,8,13,.66)'; c.fillRect(0, 0, w, h);
     for (const t of level.floor.tiles) { if (t.x > u1 || t.y > w1 || t.x + 850 < u0 || t.y + 850 < w0) continue; const i = floorPic(t.src), a = Math.floor(X(t.x)), b = Math.floor(Y(t.y)); if (i) c.drawImage(i, a, b, Math.ceil(X(t.x + 850)) - a, Math.ceil(Y(t.y + 850)) - b); }
   } else if (looksLike.caves) for (const a of caves[MAP.id] || []) if (a.shape && a.box[0] < u1 && a.box[1] < w1 && a.box[2] > u0 && a.box[3] > w0) c.drawImage(a.shape, X(a.box[0]), Y(a.box[1]), (a.box[2] - a.box[0]) * v.s, (a.box[3] - a.box[1]) * v.s);
-  const zones = !small && looksLike.subs && !level ? subsOf(MAP) : null; if (zones) { c.save(); c.translate(X(0), Y(0)); c.scale(v.s, v.s); c.lineJoin = 'round'; c.lineWidth = 3.5 / v.s; c.strokeStyle = 'rgba(5,8,13,.45)'; c.stroke(zones.path); c.lineWidth = 1.5 / v.s; c.setLineDash([9 / v.s, 6 / v.s]); c.strokeStyle = 'rgba(255,255,255,.6)'; c.stroke(zones.path); c.restore(); }
+  const zones = looksLike.subs && !level ? subsOf(MAP) : null; if (zones) { c.save(); c.translate(X(0), Y(0)); c.scale(v.s, v.s); c.lineJoin = 'round'; c.lineWidth = 3.5 / v.s; c.strokeStyle = 'rgba(5,8,13,.45)'; c.stroke(zones.path); c.lineWidth = 1.5 / v.s; c.setLineDash([9 / v.s, 6 / v.s]); c.strokeStyle = 'rgba(255,255,255,.6)'; c.stroke(zones.path); c.restore(); }
   const r = (small ? 13 * looksLike.mini : Math.max(8, Math.min(16, 9 + v.s * 6)) * looksLike.size), hits = [], pad = r * 3 / v.s;
   for (const t of shown()) for (const m of t.list) {
     if (m.x < u0 - pad || m.x > u1 + pad || m.y < w0 - pad || m.y > w1 + pad) continue;
@@ -802,7 +827,7 @@ function paint(c, w, h, v, small) {
     q.px = X(q.m.x); q.py = Y(q.m.y) - r * LIFT; glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.off ? .2 : q.done, q.m.type.pic);
     if (q.m.fl && !level) { const x = q.px - r * .8, y = q.py - r * .7, k = Math.max(4.5, r * .42); c.globalAlpha = q.done ? .35 : 1; c.beginPath(); c.arc(x, y, k, 0, 7); c.fillStyle = '#12324a'; c.fill(); c.lineWidth = 1.2; c.strokeStyle = '#9fd8ff'; c.stroke(); c.beginPath(); c.moveTo(x - k * .5, y - k * .28); c.lineTo(x + k * .5, y - k * .28); c.lineTo(x, y + k * .52); c.closePath(); c.fillStyle = '#9fd8ff'; c.fill(); c.globalAlpha = 1; }
   }
-  if (zones && v.s < 1.3) { c.font = '600 13px "Segoe UI",sans-serif'; c.textAlign = 'center'; zones.names.forEach((n, i) => { if (!zones.at[i]) return; const x = X(zones.at[i][0]), y = Y(zones.at[i][1]), t = c.measureText(n).width; if (x < -90 || y < -20 || x > w + 90 || y > h + 20) return; c.fillStyle = 'rgba(9,13,20,.78)'; c.beginPath(); c.roundRect(x - t / 2 - 8, y - 11, t + 16, 22, 5); c.fill(); c.fillStyle = '#e9eef6'; c.fillText(n, x, y + 4.5); }); c.textAlign = 'left'; }
+  if (zones && v.s < (small ? 2.2 : 1.3)) { c.font = '600 ' + (small ? 11 : 13) + 'px "Segoe UI",sans-serif'; c.textAlign = 'center'; zones.names.forEach((n, i) => { if (!zones.at[i]) return; const x = X(zones.at[i][0]), y = Y(zones.at[i][1]), t = c.measureText(n).width; if (x < -90 || y < -20 || x > w + 90 || y > h + 20) return; c.fillStyle = 'rgba(9,13,20,.78)'; c.beginPath(); c.roundRect(x - t / 2 - 8, y - 11, t + 16, 22, 5); c.fill(); c.fillStyle = '#e9eef6'; c.fillText(n, x, y + 4.5); }); c.textAlign = 'left'; }
   /* Auto-collect: a green ring closes around the marker while you stand next to it. */
   const w8 = nearId && performance.now() - nearSeen < 1500 && (MINI ? byId.get(nearId) : here); if (w8 && w8.id === nearId) {
     const x = X(w8.x), y = Y(w8.y) - r * LIFT, k = Math.min(1, (performance.now() - nearSince) / HOLD); c.beginPath(); c.arc(x, y, r + 5, 0, 7); c.lineWidth = 6; c.strokeStyle = 'rgba(4,10,8,.7)'; c.stroke();
@@ -842,7 +867,7 @@ let homed = null;
 const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', eye = off => EYE + (off ? '<path d="M4 20 20 4"/>' : '') + '</svg>';
 function bare(yes) { document.body.classList.toggle('bare', yes); const b = $('hud'), t = yes ? 'Show controls' : 'Hide controls'; b.innerHTML = eye(!yes); b.title = t + ' (H)'; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', yes); if (yes) { close(); showPlaces(false); } }
 $('hud').onclick = () => bare(!document.body.classList.contains('bare'));
-addEventListener('keydown', e => { if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !document.querySelector('dialog[open]')) $('hud').click(); });
+addEventListener('keydown', e => { if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(hitOf(e).tagName) && !(shade || document).querySelector('dialog[open]')) (MINI ? pip.ey : $('hud')).click(); });
 addEventListener('resize', () => { if (MAP && homed && !me && homed.x === view.x && homed.y === view.y && homed.s === view.s) home(); dirty = true; });
 
 /* ---------- Moving around ---------- */
@@ -856,7 +881,7 @@ function fitAll() {
   const ms = markers.filter(m => m.type.group === 'travel' || m.type.group === 'chests'), a = MAP.flat ? MAP.blocks.map(b => b.split('-').map(n => (+n + .5) * 850)).map(([x, y]) => ({x, y})) : ms.length ? ms : markers;
   if (!a.length) { view = {x: MAP.size / 2, y: MAP.size / 2, s: minS()}; dirty = true; return; }
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const m of a) { x0 = Math.min(x0, m.x); x1 = Math.max(x1, m.x); y0 = Math.min(y0, m.y); y1 = Math.max(y1, m.y); }
-  const left = 430; view.s = Math.max(minS(), Math.min((innerWidth - left - 60) / (x1 - x0 + 1), (innerHeight - 140) / (y1 - y0 + 1), 4));
+  const left = MINI ? 0 : 430; view.s = Math.max(minS(), Math.min((innerWidth - left - 60) / (x1 - x0 + 1), (innerHeight - 140) / (y1 - y0 + 1), 4));
   view.x = (x0 + x1) / 2 - left / 2 / view.s; view.y = (y0 + y1) / 2 + 30 / view.s; dirty = true;
 }
 /* A game that takes the pointer back (Alt in Wuthering Waves) throws it to the middle of the screen, often while the button is still down. Such a leap is not a drag. */
@@ -864,6 +889,17 @@ const LEAP = 110;
 function steps(e, last) {
   let dx = 0, dy = 0; const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of l.length ? l : [e]) { const a = q.clientX - last.x, b = q.clientY - last.y; if (e.pointerType !== 'mouse' || Math.hypot(a, b) < LEAP) { dx += a; dy += b; } last.x = q.clientX; last.y = q.clientY; } return [dx, dy];
 }
+/* Two quick clicks on a marker mark it. The second one counts wherever the photo has opened by then. */
+let tap = null;
+const marks = m => TICK[m.type.group] || m.type.group === 'quests', tapped = (m, e) => { tap = marks(m) ? {m, x: e.screenX, y: e.screenY, at: performance.now()} : null; };
+function twice(w, done) {
+  const eat = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  w.addEventListener('pointerdown', e => {
+    const t = tap; tap = null; if (!t || e.button || performance.now() - t.at > 450 || Math.hypot(e.screenX - t.x, e.screenY - t.y) > 9) return; eat(e);
+    for (const n of ['pointerup', 'click', 'dblclick', 'mousedown', 'mouseup']) { w.addEventListener(n, eat, true); setTimeout(() => w.removeEventListener(n, eat, true), 500); } const had = got.has(t.m.id); tick(t.m); done(t.m); say((had ? 'Not collected: ' : 'Collected: ') + t.m.type.name, 'ok');
+  }, true);
+}
+if (!MINI) twice(window, () => close());
 const letGo = e => e.pointerType === 'mouse' && !(e.buttons & 1);
 let pd = null; const fingers = new Map();
 addEventListener('blur', () => { pd = null; fingers.clear(); map.classList.remove('drag'); });
@@ -880,7 +916,7 @@ map.onpointerup = map.onpointercancel = e => {
   fingers.delete(e.pointerId); map.classList.remove('drag');
   if (pd && !pd.moved && e.type === 'pointerup' && e.button === 0) {
     const q = pick(hits, e.clientX, e.clientY, Math.max(16, 16 * looksLike.size));
-    if (!q) close(); else showPop(q.pin ? {pin: q.pin} : {m: q.m});
+    if (!q) close(); else { showPop(q.pin ? {pin: q.pin} : {m: q.m}); if (q.m) tapped(q.m, e); }
   }
   pd = null;
 };
@@ -910,7 +946,7 @@ function drawPop() {
     if (TICK[m.type.group] && !got.has(m.id)) col.append(el('button', skips.has(m.id) ? 'Guide me to this again' : 'Skip in the guide', () => { skips.has(m.id) ? unskip(m.id) : leave(m); drawPop(); }));
   } else {
     const n = popped.pin; p.append(el('h3', n.name), el('p', 'Your pin')); if (n.note) p.append(el('p', n.note, null, 'note'));
-    col.append(el('button', 'Edit pin', () => editPin(n)), el('button', 'Delete pin', () => { pins = pins.filter(q => q !== n); save('wuwa-pins', pins); close(); refresh(); }));
+    col.append(el('button', 'Edit pin', () => editPin(n)), el('button', 'Delete pin', () => { pins = pins.filter(q => q.id !== n.id); save('wuwa-pins', pins); close(); refresh(); }));
   }
   p.append(col); place();
 }
@@ -922,22 +958,24 @@ function place() {
 function editPin(n, fresh) {
   popped = {pin: n}; const p = $('pop'), name = el('input'), note = el('textarea'), dots = el('div', undefined, null, 'dots'), row = el('div', undefined, null, 'row'); let color = n.color || PIN;
   const paintDots = () => dots.replaceChildren(...[['Salmon', PIN], ...COLORS].map(([t, v]) => { const b = el('button', undefined, () => { color = v; paintDots(); }); b.style.background = v; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', color === v); return b; }));
-  const keep = () => { n.name = name.value.trim().slice(0, 60) || 'My pin'; n.note = note.value.trim().slice(0, 1000); n.color = color; if (fresh) pins.push(n); save('wuwa-pins', pins); refresh(); showPop({pin: n}); };
+  const keep = () => { n.name = name.value.trim().slice(0, 60) || 'My pin'; n.note = note.value.trim().slice(0, 1000); n.color = color; const own = pins.find(p => p.id === n.id); if (own && own !== n) Object.assign(own, n); else if (fresh && !own) pins.push(n); save('wuwa-pins', pins); refresh(); showPop({pin: n}); };
   name.value = n.name; name.maxLength = 60; name.setAttribute('aria-label', 'Name'); note.value = n.note || ''; note.rows = 3; note.maxLength = 1000; note.placeholder = 'Note (optional)'; note.setAttribute('aria-label', 'Note'); paintDots();
   name.onkeydown = e => { if (e.key === 'Enter') keep(); }; row.style.cssText = 'display:flex;gap:6px'; row.append(el('button', 'Save', keep, 'main'), el('button', 'Cancel', () => fresh ? close() : showPop({pin: n})));
   const col = el('div', undefined, null, 'col'); col.append(name, note, dots, row); p.replaceChildren(el('h3', fresh ? 'New pin' : 'Edit pin'), col); p.classList.remove('pic'); p.hidden = false; place(); name.focus(); name.select();
 }
 function tick(m, only) {
-  const had = got.has(m.id); if (had && only) return; had ? got.delete(m.id) : got.add(m.id); if (had) calm = m;
+  if (MINI) return act('tick', m.id);
+  const had = got.has(m.id); if (had && only) return; had ? got.delete(m.id) : got.add(m.id); if (had) calm = m; forget([m.id], had);
   past.push({m, had}); if (past.length > 100) past.shift(); save('wuwa-got', [...got]); nearest(); refresh();
 }
-function leave(m) { skips.add(m.id); past.push({m, skip: true}); save('wuwa-skip', [...skips]); nearest(); refresh(); say('Skipped: ' + m.type.name, 'ok'); }
-function unskip(id) { skips.delete(id); past = past.filter(a => !(a.skip && a.m.id === id)); save('wuwa-skip', [...skips]); nearest(); refresh(); }
+function leave(m) { if (MINI) return act('leave', m.id); skips.add(m.id); past.push({m, skip: true}); save('wuwa-skip', [...skips]); nearest(); refresh(); say('Skipped: ' + m.type.name, 'ok'); }
+function unskip(id) { if (MINI) return act('unskip', id); skips.delete(id); past = past.filter(a => !(a.skip && a.m.id === id)); save('wuwa-skip', [...skips]); nearest(); refresh(); }
 /* Takes back the last Collected, Not collected or Skip. */
 function undo() {
+  if (MINI) return act('undo');
   const a = past.pop(); if (!a) return;
-  if (a.all) { a.all.forEach(i => a.had ? got.add(i) : got.delete(i)); save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); return say('Taken back: ' + a.all.length + ' ' + a.name + (a.had ? ' are collected again.' : ' are not collected.'), 'ok'); }
-  if (a.skip) { skips.delete(a.m.id); save('wuwa-skip', [...skips]); } else { a.had ? got.add(a.m.id) : got.delete(a.m.id); if (!a.had) calm = a.m; save('wuwa-got', [...got]); }
+  if (a.all) { a.all.forEach(i => a.had ? got.add(i) : got.delete(i)); if (!a.had) forget(a.all); save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); return say('Taken back: ' + a.all.length + ' ' + a.name + (a.had ? ' are collected again.' : ' are not collected.'), 'ok'); }
+  if (a.skip) { skips.delete(a.m.id); save('wuwa-skip', [...skips]); } else { a.had ? got.add(a.m.id) : got.delete(a.m.id); if (!a.had) { calm = a.m; forget([a.m.id]); } save('wuwa-got', [...got]); }
   nearest(); refresh(); if (popped && popped.m) drawPop(); say('Taken back: ' + a.m.type.name + (a.skip ? ' is no longer skipped' : a.had ? ' is collected again' : ' is not collected'), 'ok');
 }
 $('undo').onclick = undo; $('nextgot').onclick = () => { if (near) tick(near, true); }; $('nextskip').onclick = () => { if (near) leave(near); };
@@ -992,9 +1030,9 @@ function refresh() {
     const a = el('div', undefined, null, 'pad stack'); a.append(el('button', 'Show all maps', allMaps)); if (skips.size) a.append(el('button', 'Bring back ' + skips.size + ' skipped', () => { skips.clear(); past = past.filter(a => !a.skip); save('wuwa-skip', []); nearest(); refresh(); })); list.append(a);
     for (const t of types.filter(t => TICK[t.group])) { const n = doneIn(t), d = el('div', undefined, null, 'prog'); const bar = el('div'), i = el('i'); i.style.width = 100 * n / t.list.length + '%'; bar.append(i); d.append(el('b', n + '/' + t.list.length), el('span', t.name), bar); list.append(d); }
     const d = el('div', undefined, null, 'pad stack');
-    d.append(...autoText(),  el('button', 'Back up to a file', backup), el('button', 'Restore from a file', restore));
+    d.append(el('p', lateText())); d.lastChild.id = 'latetext'; const gone = lostNow().length; if (gone) d.append(el('button', 'Add back ' + gone + ' from older backups', bringBack)); d.append(...autoText(),  el('button', 'Back up to a file', backup), el('button', 'Restore from a file', restore));
     d.append(el('p', 'Map data for ' + called(MAP) + ' is from ' + MAP.date + '. It is checked every time you open WuWa Map.'));
-    d.append(el('button', 'Change minimap circle', () => { if (stream) askBox(); else say('Start tracking first, then change the circle.', 'bad'); }), el('button', 'Save tracking report', report)); list.append(d);
+    d.append(el('button', 'Change minimap circle', () => { if (MINI) act('circle'); else if (stream) askBox(); else say('Start tracking first, then change the circle.', 'bad'); }), el('button', 'Save tracking report', () => MINI ? act('report') : report())); list.append(d);
   }
   list.scrollTop = top;
 }
@@ -1003,7 +1041,7 @@ function toHex(h, s, v) { return '#' + [5, 3, 1].map(n => { const k = (n + h / 6
 function fromHex(t) { const [r, g, b] = [1, 3, 5].map(i => parseInt(t.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), c = v - Math.min(r, g, b); return [c ? 60 * (v === r ? ((g - b) / c + 6) % 6 : v === g ? (b - r) / c + 2 : (r - g) / c + 4) : 0, v ? c / v : 0, v]; }
 function picker(give) {
   let h = 0, s = 0, v = 1; const box = el('div', undefined, null, 'picker'), area = el('div', undefined, null, 'area'), knob = el('i'), hue = el('input', undefined, null, 'hue'), text = el('input', undefined, null, 'hex'), row = el('div', undefined, null, 'row');
-  const show = () => { area.style.backgroundColor = 'hsl(' + h + ' 100% 50%)'; knob.style.left = s * 100 + '%'; knob.style.top = (1 - v) * 100 + '%'; knob.style.background = toHex(h, s, v); hue.value = h; if (document.activeElement !== text) text.value = toHex(h, s, v); text.classList.remove('wrong'); };
+  const show = () => { area.style.backgroundColor = 'hsl(' + h + ' 100% 50%)'; knob.style.left = s * 100 + '%'; knob.style.top = (1 - v) * 100 + '%'; knob.style.background = toHex(h, s, v); hue.value = h; if (text.getRootNode().activeElement !== text) text.value = toHex(h, s, v); text.classList.remove('wrong'); };
   const put = () => { show(); give(toHex(h, s, v)); }, at = e => { const q = area.getBoundingClientRect(), c = n => Math.max(0, Math.min(1, n)); s = c((e.clientX - q.left) / q.width); v = 1 - c((e.clientY - q.top) / q.height); put(); };
   area.append(knob); area.tabIndex = 0; area.setAttribute('role', 'group'); area.setAttribute('aria-label', 'Shade. Use the arrow keys.');
   area.onpointerdown = e => { area.setPointerCapture(e.pointerId); at(e); }; area.onpointermove = e => { if (area.hasPointerCapture(e.pointerId)) at(e); };
@@ -1050,7 +1088,7 @@ $('search').oninput = () => {
   if (!r.length) f.append(el('div', 'No marker type matches that.', null, 'pad'));
   r.forEach(t => f.append(el('button', t.name + ' (' + t.list.length + ')', () => { on.add(t.name); group = t.group; $('search').value = ''; f.hidden = true; saveOn(); })));
 };
-function setOpt(k, v) { opt[k] = v; save('wuwa-opt', opt); document.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); if (k === 'follow' && v && me) { view.x = me.x; view.y = me.y; view.s = Math.max(view.s, 1.5); } if (k === 'route' && v && !opt.guide) setOpt('guide', true); if (k === 'guide' && !v && opt.route) return setOpt('route', false); if (k === 'route') { route = []; nearest(); if (v && !me) say('The route starts as soon as tracking finds you.'); } showNext(); dirty = miniDirty = true; }
+function setOpt(k, v) { if (MINI && k === 'follow') return; opt[k] = v; save('wuwa-opt', opt); (shade || document).querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); if (k === 'follow' && v && me) { view.x = me.x; view.y = me.y; view.s = Math.max(view.s, 1.5); } if (k === 'route' && v && !opt.guide) setOpt('guide', true); if (k === 'guide' && !v && opt.route) return setOpt('route', false); if (k === 'route') { route = []; nearest(); if (v && !me) say('The route starts as soon as tracking finds you.'); } showNext(); dirty = miniDirty = true; }
 /* The maps in the order of the game's official map: nation by nation, then its zones. REG keeps its own order, because the tracker searches in it. */
 const NATIONS = [['Huanglong', ['huanglong', 'mengzhou', 'simulacrum-nexus']], ['Black Shores', ['tethys-deep', 'chronorift-metropolis']], ['Rinascita', ['rinascita', 'vault-underground', 'riccioli-island', 'avinoleum', 'beohr-waters', 'septimont', 'fabricatorium', 'sanguis']], ['Roya Frostlands', ['lahai-roi', 'roya-frostlands', 'dimmr-plains']], ['New Federation', ['official-5-8']]];
 const ORDER = NATIONS.flatMap(n => n[1]), nation = r => (NATIONS.find(n => n[1].includes(r.id)) || [/^official-5-/.test(r.id) ? 'New Federation' : 'New'])[0];
@@ -1076,7 +1114,7 @@ function places(first) {
 }
 function unfold(id, yes = !unfoldedMaps.has(id)) { yes ? unfoldedMaps.add(id) : unfoldedMaps.delete(id); places(); }
 function showPlaces(yes) { $('places').hidden = !yes; $('where').setAttribute('aria-expanded', yes); if (yes) { $('found').hidden = true; $('placeq').value = ''; places(true); $('placeq').focus(); } }
-function choose(id, sub) { showPlaces(false); $('where').focus(); if (sub && MAP && id === MAP.id) return goSub(sub); if (sub && !stream) return go(id).then(() => goSub(sub)).catch(e => say(e.message, 'bad')); if (stream) mode = 'find'; go(id).then(() => { if (stream) look(); }).catch(e => say(e.message, 'bad')); }
+function choose(id, sub) { showPlaces(false); if (MINI) { if (MAP && id === MAP.id) { if (sub) goSub(sub); else fitAll(); return; } wantSub = {id, sub, at: Date.now()}; menu(false); $('all').close(); return act('go', id); } $('where').focus(); if (sub && MAP && id === MAP.id) return goSub(sub); if (sub && !stream) return go(id).then(() => goSub(sub)).catch(e => say(e.message, 'bad')); if (stream) mode = 'find'; go(id).then(() => { if (stream) look(); }).catch(e => say(e.message, 'bad')); }
 $('where').onclick = () => showPlaces($('places').hidden);
 $('placeq').oninput = () => places(true);
 $('placeq').onkeydown = e => {
@@ -1087,7 +1125,7 @@ $('placeq').onkeydown = e => {
   else return;
   e.preventDefault(); places();
 };
-document.addEventListener('pointerdown', e => { if (!$('places').hidden && !e.target.closest('#places,#where')) showPlaces(false); }, true);
+document.addEventListener('pointerdown', e => { if (!$('places').hidden && !hitOf(e).closest('#places,#where')) showPlaces(false); }, true);
 document.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => setOpt(b.dataset.opt, !opt[b.dataset.opt]));
 
 /* ---------- Sub-areas ---------- */
@@ -1108,7 +1146,7 @@ const TAGGED = {huanglong: ['', 132.222, 425, 1275], rinascita: ['676a1ca2582d75
 let tagNote = null, middles = null, beacons = null, subTries = 0; const subMade = {};
 window.WUWA_TAGS = o => { tagNote = o; }; window.WUWA_MIDDLES = o => { middles = o; }; window.WUWA_BEACONS = o => { beacons = o; };
 async function loadSubs() {
-  if (MINI || tagNote && middles && beacons || subTries > 6 || news.busy) return; subTries++; if (!tagNote) await fetchNote('data/sub-areas.js'); if (!middles) await fetchNote('data/sub-middles.js'); if (!beacons) await fetchNote('data/sub-beacons.js');
+  if (tagNote && middles && beacons || subTries > 6 || news.busy) return; subTries++; if (!tagNote) await fetchNote('data/sub-areas.js'); if (!middles) await fetchNote('data/sub-middles.js'); if (!beacons) await fetchNote('data/sub-beacons.js');
   if (tagNote || middles) { for (const k in subMade) delete subMade[k]; dirty = true; if (group === 'areas') refresh(); }
 }
 /* Works out the borders: every spot belongs to the sub-area that most of the known places around it are in. Null as long as nothing is known. */
@@ -1170,7 +1208,8 @@ function markMany(name, l) {
   box.replaceChildren(el('h2', name), el('p', 'Undo takes it back.'), col); box.showModal();
 }
 function bulk(name, l, yes, type) {
-  const ids = l.filter(m => got.has(m.id) !== yes).map(m => m.id); if (!ids.length) return; ids.forEach(i => yes ? got.add(i) : got.delete(i)); const where = (type ? type + ' in ' : 'in ') + name; past.push({all: ids, had: !yes, name: where}); if (past.length > 100) past.shift();
+  if (MINI) return act('bulk', {name, ids: l.map(m => m.id), yes, type});
+  const ids = l.filter(m => got.has(m.id) !== yes).map(m => m.id); if (!ids.length) return; ids.forEach(i => yes ? got.add(i) : got.delete(i)); forget(ids, !yes); const where = (type ? type + ' in ' : 'in ') + name; past.push({all: ids, had: !yes, name: where}); if (past.length > 100) past.shift();
   save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); say(ids.length + ' ' + where + (yes ? ' marked as collected.' : ' marked as not collected.') + ' Undo takes it back.', 'ok');
 }
 
@@ -1241,7 +1280,26 @@ async function moveIn() {
   const shut = () => { $('ask').hidden = true; $('askyes').textContent = 'Restore'; $('askno').textContent = 'No, start fresh'; }; $('askyes').onclick = () => { shut(); take(); }; $('askno').onclick = shut;
 }
 /* ---------- Backups ---------- */
-const allOf = () => ({wuwa: 1, at: Date.now(), got: [...got], pins, skips: [...skips], sets: filters, on: on ? [...on] : [], look: looksLike, opt});
+/* Every change also goes to a file, a moment later, in case the browser loses it or closes too soon. */
+const who = load('wuwa-id', null) || (() => { const i = Math.random().toString(36).slice(2); if (!MINI) store('wuwa-id', i); return i; })();
+let lateAt = 0, lateTimer = 0;
+const lateDoor = () => 'http://127.0.0.1:' + news.door.port + '/' + news.door.key + '/latest';
+function lateSoon() { clearTimeout(lateTimer); lateTimer = setTimeout(async () => { lateTimer = 0; if (!news.door) return; try { const a = await fetch(lateDoor(), {method: 'POST', body: JSON.stringify(allOf())}); if (a.ok) { lateAt = Date.now(); if (group === 'progress' && $('latetext')) $('latetext').textContent = lateText(); } } catch (e) {} }, 1200); }
+if (!MINI) addEventListener('pagehide', () => { if (lateTimer && news.door) navigator.sendBeacon(lateDoor(), JSON.stringify(allOf())); });
+const lateText = () => 'Every change is saved in this browser at once' + (lateAt ? ', and in a file on your PC (last at ' + new Date(lateAt).toLocaleTimeString('en', {hour: 'numeric', minute: '2-digit', second: '2-digit'}) + ').' : ' and, while WuWa Map runs, in a file on your PC.');
+/* Collected in an older backup, but not now, and not taken off by hand. */
+let lostNote = [], ignored = new Set(load('wuwa-ignore', []));
+const lostNow = () => lostNote.filter(([i]) => !got.has(i) && !ignored.has(i));
+const forget = (ids, yes = true) => { let n = 0; for (const i of ids) if (yes ? !ignored.has(i) && ignored.add(i) : ignored.delete(i)) n++; if (n) save('wuwa-ignore', [...ignored]); };
+function bringBack() { if (MINI) return act('bringBack'); const ids = lostNow().map(q => q[0]); if (!ids.length) return; ids.forEach(i => got.add(i)); past.push({all: ids, had: false, name: 'from older backups'}); save('wuwa-got', [...got]); nearest(); refresh(); say(ids.length + (ids.length === 1 ? ' marker is' : ' markers are') + ' back. Undo takes that back.', 'ok'); }
+function recover() {
+  const k = kept[0], d = k && k.data;
+  /* The file has changes of this same browser that the browser itself did not keep. */
+  if (d && d.from === who && d.last > load('wuwa-at', 0)) { try { takeBack(d); store('wuwa-at', d.last); say('Brought back changes that your browser had not kept.', 'ok'); } catch (e) {} return; }
+  const l = lostNow(); if (!l.length || !got.size || asked) return; asked = true; const n = l.length, shut = () => { $('ask').hidden = true; $('askyes').textContent = 'Restore'; $('askno').textContent = 'No, start fresh'; };
+  $('asktext').textContent = n + (n === 1 ? ' marker is' : ' markers are') + ' collected in a backup from ' + when(Math.max(...l.map(q => q[1]))) + ', but not in your progress now. Add ' + (n === 1 ? 'it' : 'them') + ' back?'; $('askyes').textContent = 'Add back'; $('askno').textContent = 'No, leave out'; $('ask').hidden = false; $('askyes').onclick = () => { shut(); bringBack(); }; $('askno').onclick = () => { shut(); forget(l.map(q => q[0])); refresh(); };
+}
+const allOf = () => ({wuwa: 1, at: Date.now(), from: who, last: load('wuwa-at', 0), got: [...got], pins, skips: [...skips], sets: filters, on: on ? [...on] : [], look: looksLike, opt});
 const texts = l => Array.isArray(l) && l.every(t => typeof t === 'string');
 function backup() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(allOf())], {type: 'application/json'}));
@@ -1249,6 +1307,7 @@ function backup() {
 }
 /* Old backups only hold the collected markers and pins. */
 function takeBack(o) {
+  if (MINI) return act('takeBack', o);
   if (!o || !o.wuwa || !texts(o.got) || !Array.isArray(o.pins)) throw Error('not a backup');
   got = new Set(o.got); pins = o.pins.filter(p => p && isFinite(p.x) && isFinite(p.y)).map(p => ({...p, name: String(p.name || 'My pin'), note: String(p.note || ''), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : PIN}));
   if (texts(o.skips)) skips = new Set(o.skips); if (Array.isArray(o.sets)) filters = o.sets.filter(f => f && f.name && texts(f.on) && texts(f.full)); if (texts(o.on) && o.on.length) { on = new Set(o.on); using = null; }
@@ -1257,7 +1316,7 @@ function takeBack(o) {
 }
 /* The program keeps backups in its own folder. It opens a door for a moment after it starts (status.js says where), and the page hands its progress over. If the browser refuses that, the page downloads one a day, which the program files away the next time it starts. */
 let handed = {at: 0, mark: ''}, kept = [], doors = {}, asked = false, backupNote = '';
-window.WUWA_BACKUP = l => { kept = Array.isArray(l) ? l : []; };
+window.WUWA_BACKUP = (l, lost) => { kept = Array.isArray(l) ? l : []; lostNote = Array.isArray(lost) ? lost : []; };
 const many = n => n + (n === 1 ? ' pin' : ' pins');
 const when = t => new Date(t).toLocaleString('en', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
 const sign = () => got.size + '|' + pins.length + '|' + JSON.stringify([[...got], pins, [...skips], filters]).split('').reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, 7);
@@ -1271,6 +1330,7 @@ async function handOver() {
   if (again) return; const last = load('wuwa-kept', {at: 0}); if (doors[d.key] < 2 || last.mark === mark || Date.now() - last.at < 72e6) return;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(allOf())], {type: 'application/json'})); a.download = 'wuwa-progress-auto.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); save('wuwa-kept', {at: Date.now(), mark, how: 'downloads'}); if (group === 'progress') refresh();
 }
+let wantSub = null;
 function autoText() {
   const l = load('wuwa-kept', null), out = [el('p', l ? 'Last automatic backup: ' + when(l.at) + (l.how === 'downloads' ? ', in your Downloads folder. WuWa Map moves it to its own folder next time.' : '.') : 'Your progress is backed up each time you open WuWa Map. No backup has been made yet.')];
   for (const k of kept) out.push(el('button', 'Restore ' + k.got + ' collected from ' + when(k.at), () => { if (confirm('Replace your current progress (' + got.size + ' collected, ' + many(pins.length) + ') with this backup (' + k.got + ' collected, ' + many(k.pins) + ')?')) try { takeBack(k.data); } catch (e) { say('That backup could not be read.', 'bad'); } })); return out;
@@ -1318,7 +1378,7 @@ $('track').onclick = async () => {
   if (stream) return stopTrack();
   let s; try { s = await navigator.mediaDevices.getDisplayMedia({video: {displaySurface: 'window', frameRate: 30}, audio: false}); }
   catch (e) { return say(e.name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'Sharing failed: ' + e.message, 'bad'); }
-  stream = s; video.srcObject = s; $('track').textContent = 'Stop tracking'; s.getVideoTracks()[0].onended = () => { if (stream === s) stopTrack(); };
+  stream = s; video.srcObject = s; $('track').textContent = 'Stop tracking'; miniDirty = true; s.getVideoTracks()[0].onended = () => { if (stream === s) stopTrack(); };
   try { await video.play(); } catch (e) { stopTrack(); return say('The shared picture did not start.', 'bad'); }
   if (stream === s) begin();
 };
@@ -1330,7 +1390,7 @@ function begin() {
   if (lastSpot && lastSpot.id === MAP.id) soon.push(lastSpot); if (panned) soon.push({x: view.x, y: view.y, id: MAP.id, last: true});
   say('Looking for your minimap\u2026');
 }
-function stopTrack() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); say('Tracking stopped.'); }
+function stopTrack() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); say('Tracking stopped.'); miniDirty = true; }
 function look() { soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + called(MAP) + ' map\u2026'); }
 /* The regions you were in lately are searched first. */
 function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; }
@@ -1541,28 +1601,54 @@ function attach(key) {
 }
 /* What the buttons of the miniplayer do. In its own window they are passed on to the map. */
 const ACTS = {got: () => { if (near) tick(near, true); }, skip: () => { if (near) leave(near); }, undo: () => undo(), tick: id => { const m = markers.find(m => m.id === id); if (m) tick(m); }, floor: key => setLevel(key ? floorFor(key) : null),
+  leave: id => { const m = markers.find(m => m.id === id); if (m) leave(m); }, unskip: id => unskip(id), takeBack: o => takeBack(o), bringBack: () => bringBack(), report: () => report(), circle: () => { if (stream) { askBox(); say('Set the circle in the big map window.'); } else say('Start tracking first, then change the circle.', 'bad'); },
+  bulk: a => { const ids = new Set(a.ids); bulk(a.name, markers.filter(m => ids.has(m.id)), a.yes, a.type); }, go: id => choose(id), track: () => { if (stream) stopTrack(); else say('Press Start tracking in the big map window. A browser only allows it there.', 'bad'); },
+  set: a => {
+    const v = a.v; if (!SHARED.includes(a.k)) return; if (a.k === 'wuwa-opt') { for (const k in v) if (opt[k] !== v[k] && k !== 'follow') setOpt(k, v[k]); return; }
+    if (a.k === 'wuwa-on') on = new Set(v); else if (a.k === 'wuwa-set') using = v; else if (a.k === 'wuwa-sets') filters = v; else if (a.k === 'wuwa-pins') pins = v; else if (a.k === 'wuwa-look') looksLike = v; else if (a.k === 'wuwa-skip') { skips = new Set(v); past = past.filter(q => !q.skip); } else if (a.k === 'wuwa-ignore') ignored = new Set(v); else if (a.k === 'wuwa-browser') { wish = v; wishKey = ''; wishTries = 0; askBrowser(); }
+    save(a.k, v); if (a.k === 'wuwa-look') { dirty = miniDirty = true; return; } route = []; nearest(); refresh();
+  },
   show: a => { a.names.forEach(n => a.yes ? on.add(n) : on.delete(n)); saveOn(); }, only: n => { on = new Set([n]); saveOn(); }, use: a => { const f = (a.own ? filters : READY).find(f => f.name === a.name); if (f) useFilter(f); }};
 const act = (n, a) => MINI ? post({to: 'map', key: miniKey, act: n, a}) : ACTS[n](a);
 function tellMini() {
-  if (setsDue) { setsDue = false; post({to: 'mini', key: pip.key, sets: {got: [...got], on: [...on], skips: [...skips], pins, filters, using}}); }
-  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, cam: cam && performance.now() - cam.at < 4000 ? cam.a : null, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt, door: news.door, busy: news.busy, dwell: nearId && [nearId, performance.now() - nearSince, performance.now() - nearSeen]});
+  if (setsDue) { setsDue = false; post({to: 'mini', key: pip.key, sets: {got: [...got], on: [...on], skips: [...skips], pins, filters, using, ignored: [...ignored], lost: lostNote, news: {...news, text: ''}}}); }
+  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, cam: cam && performance.now() - cam.at < 4000 ? cam.a : null, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt, tracking: !!stream, lateAt, dwell: nearId && [nearId, performance.now() - nearSince, performance.now() - nearSeen]});
 }
 if (link && !MINI) link.onmessage = e => {
   const m = e.data; if (!m || m.to !== 'map') return; const mine = pip && pip.remote && pip.key === m.key;
   if (m.hello) { if (mine) { setsDue = true; if (MAP) drawMini(); } else if (calling && !pip && MAP) attach(m.key); return; }
-  if (!mine) return; pip.at = Date.now(); if (m.gone) { pip.closed = true; miniGone(); } else if (Object.hasOwn(ACTS, m.act)) ACTS[m.act](m.a);
+  if (!mine) return; pip.at = Date.now(); if (m.gone) { pip.closed = true; miniGone(); } else if (Object.hasOwn(ACTS, m.act)) { said = null; try { ACTS[m.act](m.a); } catch (x) { say('That did not work: ' + x.message, 'bad'); } if (said) post({to: 'mini', key: m.key, say: said}); }
 };
 addEventListener('pagehide', () => { if (pip && pip !== window && (!floats || pip.remote)) pip.close(); });
 
 /* ---------- The miniplayer's own window ---------- */
 let reloading = false, miniKey = '', miniNews = null, miniBusy = false, heard = 0, byId = new Map();
+/* Opens and closes the menu of the miniplayer. In the other kinds of miniplayer the map itself comes to the front. */
+const menuOn = () => MINI && shade && shade.host.classList.contains('on');
+function menu(yes) {
+  if (!MINI) return window.focus(); if (!yes) { if (!$('places').hidden) showPlaces(false); $('found').hidden = true; shade.host.classList.remove('on'); return; } if (!MAP) return;
+  close(); pip.off(); $('where').hidden = !REG.length; $('where').textContent = called(MAP); shade.host.classList.add('on'); for (const k in opt) shade.querySelectorAll('[data-opt=' + k + ']').forEach(b => b.setAttribute('aria-pressed', !!opt[k])); refresh(); loadSubs(); fetchNote('data/backup.js').then(() => { if (menuOn() && group === 'progress') refresh(); });
+}
 function startMini() {
   miniKey = load2('wuwa-minikey') || Math.random().toString(36).slice(2); try { sessionStorage.setItem('wuwa-minikey', JSON.stringify(miniKey)); } catch (e) {}
-  /* The parts of the map stay, out of sight, because the code they share still looks for them. */
-  const away = document.createElement('section'); away.style.display = 'none'; away.append(...document.body.childNodes); document.querySelectorAll('style').forEach(e => e.remove()); document.body.replaceChildren(away); miniInto(window);
+  /* The controls of the map become the menu of the miniplayer. The rest stays out of sight, because shared code still looks for it. */
+const css = [...document.querySelectorAll('style')].map(e => e.textContent).join('\n').replaceAll(':root{', ':host{'), parts = [...document.body.childNodes], host = document.createElement('div'), away = document.createElement('section'), box = document.createElement('div'), top = document.createElement('div'), st = document.createElement('style');
+  document.querySelectorAll('style').forEach(e => e.remove()); shade = host.attachShadow({mode: 'open'}); host.id = 'menu'; away.hidden = true; box.id = 'mbox'; top.id = 'mtop'; top.append(el('b', 'Menu'), el('button', '\u00d7', () => menu(false))); top.lastChild.setAttribute('aria-label', 'Close the menu');
+  st.textContent = css + `
+:host{position:fixed;inset:0;z-index:4;pointer-events:none;color:var(--text);font:13px/1.45 "Segoe UI",system-ui,sans-serif}:host(.on) #mbox{display:flex}
+#mbox{display:none;position:absolute;inset:0;overflow:auto;flex-direction:column;gap:7px;padding:8px;background:var(--bg);pointer-events:auto;scrollbar-width:thin;scrollbar-color:#3a475c #111824}
+#mbox .box{position:static;width:auto;max-width:none;max-height:none;box-shadow:none}#mtop{display:flex;align-items:center}#mtop b{flex:1;font-size:15px}#mtop button{padding:2px 10px}
+#mbox #top{gap:6px}#mbox #where{max-width:55%;flex:none;padding:7px 10px}#mbox #search{flex:1;min-width:0;width:auto;padding:7px 10px}#mbox #bar{padding:7px}#mbox #bar .row{gap:5px}#mbox button{padding:5px 9px}#mbox #status,#mbox #next,#mbox #mini,#mbox [data-opt=follow]{display:none}
+#mbox #rail{flex-direction:row;flex-wrap:wrap;padding:5px}#mbox #rail button{padding:5px 8px}#mbox #rail hr{display:none}#mbox #panel header{padding:8px}#mbox #list,#mbox #placel,#mbox #found{overflow:visible}#mbox .zone .t,#mbox .kind button{padding:5px 8px}
+#pop{pointer-events:auto;position:fixed;left:6px!important;right:6px;top:auto!important;bottom:6px;width:auto!important;max-height:calc(100vh - 12px);overflow:auto}dialog{padding:14px;pointer-events:auto;box-sizing:border-box;max-height:calc(100vh - 12px)}#alllist{max-height:none;overflow:visible}`;
+  const inMenu = ['top', 'places', 'found', 'bar', 'rail', 'panel'], alone = ['pop', 'all', 'many', 'big', 'boxdlg']; box.append(top); for (const id of inMenu) box.append(document.getElementById(id)); shade.append(st, box); for (const id of alone) shade.append(document.getElementById(id)); away.append(...parts.filter(n => n.parentNode === document.body)); shade.append(away); document.body.replaceChildren(host);
+  /* What the menu wants to show (a sub-area, a pin, the whole map) moves the miniplayer. */
+  let was = null; shade.addEventListener('click', () => { was = {...view}; }, true); shade.addEventListener('click', () => { if (was && MAP && (was.x !== view.x || was.y !== view.y || was.s !== view.s)) { miniAt = {x: view.x, y: view.y, id: MAP.id}; miniS = view.s; menu(false); drawMini(); } was = null; });
+  $('track').onclick = () => act('track'); group = ''; miniInto(window);
   pip.s.textContent = 'Waiting for the map\u2026'; link.onmessage = e => {
     const m = e.data; if (!m || m.to !== 'mini' || m.key !== miniKey) return; heard = Date.now(); if (m.bye) return close2(); if (m.again) { reloading = true; return location.reload(); }
-    if (m.sets) { got = new Set(m.sets.got); on = new Set(m.sets.on); skips = new Set(m.sets.skips); pins = m.sets.pins; filters = m.sets.filters; using = m.sets.using; miniDirty = true; if (pip.sift) pip.sift(); return; } miniNews = m; takeNews();
+    if (m.say) return pip.toast(...m.say);
+    if (m.sets) { news = m.sets.news; ignored = new Set(m.sets.ignored); lostNote = m.sets.lost; got = new Set(m.sets.got); on = new Set(m.sets.on); skips = new Set(m.sets.skips); pins = m.sets.pins; filters = m.sets.filters; using = m.sets.using; miniDirty = true; if (pip.sift) pip.sift(); if (popped && popped.pin) { const q = pins.find(p => p.id === popped.pin.id); if (q) popped.pin = q; } if (menuOn()) refresh(); return; } miniNews = m; takeNews();
   };
   addEventListener('pagehide', () => { if (!reloading) post({to: 'map', key: miniKey, gone: true}); }); const born = Date.now(), hello = () => { if (!heard) { post({to: 'map', key: miniKey, hello: true}); if (Date.now() - born > 12000) pip.s.textContent = 'Open the miniplayer from the map.'; } else post({to: 'map', key: miniKey, here: true}); };
   hello(); setInterval(hello, 400);
@@ -1579,7 +1665,7 @@ async function takeNews() {
         if (d.flat && !Object.keys(picNames).length) await learnNames(); if (!sets[d.id]) sets[d.id] = await made(d);
         MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); byId = new Map(markers.map(q => [q.id, q])); tiles.clear(); shapes(d);
       }
-      me = m.me; heading = m.heading; cam = m.cam === null ? null : {a: m.cam, at: performance.now()}; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; news.door = m.door; news.busy = m.busy; nearId = m.dwell && m.dwell[0]; if (nearId) { nearSince = performance.now() - m.dwell[1]; nearSeen = performance.now() - m.dwell[2]; } drawMini();
+      me = m.me; heading = m.heading; cam = m.cam === null ? null : {a: m.cam, at: performance.now()}; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; lateAt = m.lateAt; $('track').textContent = m.tracking ? 'Stop tracking' : 'Start tracking'; if (menuOn()) shade.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); nearId = m.dwell && m.dwell[0]; if (nearId) { nearSince = performance.now() - m.dwell[1]; nearSeen = performance.now() - m.dwell[2]; } drawMini(); if (tagNote === null) loadSubs(); if (wantSub && Date.now() - wantSub.at > 15e3) wantSub = null; if (wantSub && wantSub.id === MAP.id) { const w = wantSub; wantSub = null; await loadSubs(); if (w.sub) goSub(w.sub); else fitAll(); miniAt = {x: view.x, y: view.y, id: MAP.id}; miniS = view.s; drawMini(); }
     }
   } catch (e) { pip.s.textContent = 'The miniplayer could not open this map: ' + e.message; } miniBusy = false;
 }
@@ -1591,15 +1677,16 @@ $('mini').onclick = async () => {
 };
 function miniInto(w) {
   const d = w.document, st = d.createElement('style');
-  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}#card,#sift{position:fixed;z-index:2;display:block;background:#111824;border:1px solid #2a3546;border-radius:6px}#card[hidden],#sift[hidden]{display:none}#card{left:6px;right:6px;bottom:6px;padding:8px}#card div,#sift div{padding:0;background:none}#card .top,#sift .top{flex-wrap:nowrap;align-items:flex-start;margin-bottom:7px}#card .top span,#sift .top span{flex:1;font-weight:600;white-space:normal}#card .photo{position:relative;height:min(56vw,calc(100vh - 100px));margin-bottom:7px;background:#05080d;border-radius:4px;overflow:hidden;justify-content:center}#card .photo.none{height:auto;background:none;justify-content:flex-start}#card p{margin:0;color:#93a0b3}#card .photo:not(.none) p{position:absolute}#card img{width:100%;height:100%;object-fit:contain}#card .photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}.main{background:#e3bd6c;border-color:#e3bd6c;color:#141a24;font-weight:600}#card .main,#card .wide{width:100%}#sift{inset:6px;padding:8px 0 8px 8px;flex-direction:column}#sift:not([hidden]){display:flex}#sift .top{padding-right:8px;width:100%;box-sizing:border-box}#sift .all{flex:1;min-height:0;width:100%;overflow:auto;display:block;scrollbar-width:thin;scrollbar-color:#2a3546 transparent}#sift .sets{margin-bottom:4px}#sift button[aria-pressed=true]{border-color:#e3bd6c}#sift .head{margin:9px 8px 4px 0;color:#93a0b3}#sift .head b{font-weight:600}#sift .head .fold{flex:1;display:flex;align-items:center;gap:7px;text-align:left;padding:5px 8px;color:#e8ecf2}#sift .fold i{font-style:normal;color:#93a0b3;width:10px}#sift .fold em{margin-left:auto}#sift .head button{padding:1px 8px}#sift .row{flex-wrap:nowrap;margin:0 8px 3px 0}#sift .t{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px}#sift .t:not([aria-pressed=true]){opacity:.5}#sift .t canvas{flex:none;width:22px;height:22px;cursor:pointer}#sift .t span{flex:1}#sift em{font-style:normal;color:#93a0b3;font-size:12px}canvas.drag{cursor:grabbing}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
-  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button'), fi = d.createElement('button'), card = d.createElement('div'), sift = d.createElement('div');
-  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, fi, o, i);
-  card.id = 'card'; sift.id = 'sift'; card.hidden = sift.hidden = true; fi.textContent = 'Filter'; fi.onclick = () => { cardOff(); sift.hidden = false; w.sift(); }; bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, bk, card, sift);
+  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}#card,#sift{position:fixed;z-index:2;display:block;background:#111824;border:1px solid #2a3546;border-radius:6px}#card[hidden],#sift[hidden]{display:none}#card{left:6px;right:6px;bottom:6px;padding:8px}#card div,#sift div{padding:0;background:none}#card .top,#sift .top{flex-wrap:nowrap;align-items:flex-start;margin-bottom:7px}#card .top span,#sift .top span{flex:1;font-weight:600;white-space:normal}#card .photo{position:relative;height:min(56vw,calc(100vh - 100px));margin-bottom:7px;background:#05080d;border-radius:4px;overflow:hidden;justify-content:center}#card .photo.none{height:auto;background:none;justify-content:flex-start}#card p{margin:0;color:#93a0b3}#card .photo:not(.none) p{position:absolute}#card img{width:100%;height:100%;object-fit:contain}#card .photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}.main{background:#e3bd6c;border-color:#e3bd6c;color:#141a24;font-weight:600}#card .main,#card .wide{width:100%}#card .more{margin-top:5px;gap:5px}#card .more button{flex:1}#sift{inset:6px;padding:8px 0 8px 8px;flex-direction:column}#sift:not([hidden]){display:flex}#sift .top{padding-right:8px;width:100%;box-sizing:border-box}#sift .all{flex:1;min-height:0;width:100%;overflow:auto;display:block;scrollbar-width:thin;scrollbar-color:#2a3546 transparent}#sift .sets{margin-bottom:4px}#sift button[aria-pressed=true]{border-color:#e3bd6c}#sift .head{margin:9px 8px 4px 0;color:#93a0b3}#sift .head b{font-weight:600}#sift .head .fold{flex:1;display:flex;align-items:center;gap:7px;text-align:left;padding:5px 8px;color:#e8ecf2}#sift .fold i{font-style:normal;color:#93a0b3;width:10px}#sift .fold em{margin-left:auto}#sift .head button{padding:1px 8px}#sift .row{flex-wrap:nowrap;margin:0 8px 3px 0}#sift .t{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px}#sift .t:not([aria-pressed=true]){opacity:.5}#sift .t canvas{flex:none;width:22px;height:22px;cursor:pointer}#sift .t span{flex:1}#sift em{font-style:normal;color:#93a0b3;font-size:12px}canvas.drag{cursor:grabbing}#toast{position:fixed;left:44px;right:44px;top:6px;z-index:9;margin:0;padding:6px 10px;border:1px solid #2a3546;border-radius:5px;background:#111824f2;text-align:center;pointer-events:none}#toast[hidden]{display:none}#toast.ok{color:#6fd3a0}#toast.bad{color:#f08a7c}#menu{display:block;padding:0;background:none}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
+  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button'), fi = d.createElement('button'), mn = d.createElement('button'), toast = d.createElement('p'), card = d.createElement('div'), sift = d.createElement('div');
+  k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, fi, mn, o, i); mn.textContent = MINI ? '\u2630' : 'Open map'; mn.title = MINI ? 'Everything the map has: maps, search, areas, pins, progress, settings' : 'Bring the map to the front'; mn.setAttribute('aria-label', mn.title); mn.onclick = () => { sift.hidden = true; menu(true); };
+  toast.id = 'toast'; toast.hidden = true; let toastTimer = 0; w.toast = (t, c) => { toast.textContent = t; toast.className = c || ''; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 3200); };
+  card.id = 'card'; sift.id = 'sift'; card.hidden = sift.hidden = true; fi.textContent = 'Filter'; fi.onclick = () => { cardOff(); sift.hidden = false; w.sift(); }; bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, bk, card, sift, toast); if (MINI) c.oncontextmenu = e => { e.preventDefault(); if (!MAP) return; const p = miniAt || me || view, q = miniAt || me ? miniS : view.s; cardOff(); editPin({id: Date.now(), name: 'My pin', note: '', color: PIN, r: MAP.id, x: p.x + (e.offsetX - c.clientWidth / 2) / q, y: p.y + (e.offsetY - c.clientHeight / 2) / q}, true); };
   /* A click on a marker shows its photo, and only the button marks it. */
   const top = (t, off) => { const q = el('div', undefined, null, 'top'), n = el('span', t), x = el('button', '\u00d7', off); x.setAttribute('aria-label', 'Close'); q.append(n, x); return [q, n]; };
   const cardOff = () => { card.hidden = true; card.replaceChildren(); w.cd = null; }, cardOn = m => {
     const [q, n] = top('', cardOff), can = TICK[m.type.group] || m.type.group === 'quests', g = el('button', '', () => { act('tick', m.id); cardOff(); }); sift.hidden = true;
-    card.replaceChildren(q, photoBox(m)); if (can) card.append(g); card.hidden = false; w.cd = {m, map: MAP.id, show() { const t = m.type.name + (me ? ', ' + far(m) + deep(m) : ''), have = got.has(m.id); if (n.textContent !== t) n.textContent = t; g.textContent = have ? 'Mark as not collected' : 'Mark as collected'; g.className = have ? 'wide' : 'main'; }}; w.cd.show();
+    card.replaceChildren(q, photoBox(m, MINI ? src => { $('big').firstChild.src = src; $('big').showModal(); } : undefined)); if (can) card.append(g); const more = el('div', undefined, null, 'more'), f = m.fl && floorFor(m.fl), skip = el('button', '', () => { act(skips.has(m.id) ? 'unskip' : 'leave', m.id); cardOff(); }); if (f && (!level || level.floor !== f.floor)) more.append(el('button', 'Show this floor', () => { act('floor', f.floor.key); cardOff(); })); if (TICK[m.type.group]) more.append(skip); if (more.childNodes.length) card.append(more); card.hidden = false; w.cd = {m, map: MAP.id, show() { const t = m.type.name + (me ? ', ' + far(m) + deep(m) : ''), have = got.has(m.id); if (n.textContent !== t) n.textContent = t; g.textContent = have ? 'Mark as not collected' : 'Mark as collected'; g.className = have ? 'wide' : 'main'; skip.hidden = have; skip.textContent = skips.has(m.id) ? 'Guide me to this again' : 'Skip in the guide'; }}; w.cd.show();
   };
   let unfolded = load('wuwa-miniopen', []); w.off = cardOff;
   w.sift = () => {
@@ -1630,8 +1717,8 @@ function miniInto(w) {
   w.addEventListener('blur', () => { grab = null; c.classList.remove('drag'); });
   c.onpointerup = c.onpointercancel = e => { if (grab && e.pointerId === grab.id) { grab = null; c.classList.remove('drag'); } };
   o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => act('got'); c.onwheel = e => { e.preventDefault(); if (e.deltaY) z(e.deltaY < 0 ? 1.15 : 1 / 1.15, e); };
-  c.onclick = e => { if (slid) { slid = false; return; } const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m) cardOn(q.m); else cardOff(); };
-  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; w.bk = bk; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
+  c.onclick = e => { if (slid) { slid = false; return; } const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m) { cardOn(q.m); tapped(q.m, e); } else { cardOff(); if (MINI && q && q.pin) showPop({pin: q.pin}); else if (MINI) close(); } }; twice(w, cardOff);
+  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; w.bk = bk; w.ey = ey; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
 };
 /* The caves the miniplayer can switch to: the open one, and those below you. */
 function miniCaves() { const p = me || view, l = below(p.x, p.y, me ? 40 : 60); if (level && !l.includes(level.area)) l.unshift(level.area); return l; }
@@ -1648,7 +1735,8 @@ try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMe
 
 /* WuWa Map (the program) downloads maps while this page is open and leaves notes here about how far it is. */
 let news = {}, newsAt = 0;
-window.WUWA_STATUS = o => { news = o; newsAt = Date.now(); };
+let newsWas = '';
+window.WUWA_STATUS = o => { news = o; newsAt = Date.now(); const k = JSON.stringify([o.door, o.browser, o.browsers, o.busy, o.app, o.keeps]); if (k !== newsWas) { newsWas = k; setsDue = miniDirty = true; } };
 const fetchNote = src => new Promise(ok => { const e = document.createElement('script'); e.src = src + '?' + Date.now(); e.onload = e.onerror = () => { e.remove(); ok(); }; document.head.append(e); });
 function showNews() {
   const stale = news.busy && Date.now() / 1000 - news.at > 45, t = news.error || (stale ? 'Downloading stopped. Open WuWa Map again to continue.' : news.busy ? news.text : '');
@@ -1676,7 +1764,7 @@ async function remake() {
   const l = await made(d); if (MAP !== d) return; sets[d.id] = types = l; markers = types.flatMap(t => t.list); route = []; nearest(); refresh();
 }
 async function listen() {
-  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); const bl = JSON.stringify([news.browsers, news.browser, !!news.door]); if (bl !== browsersSeen) { browsersSeen = bl; if (group === 'look' && MAP) refresh(); } if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } if (!movedIn) { movedIn = true; await moveIn(); } await askBrowser(); handOver(); await loadSubs(); } if (news.floors !== floorSeen) { const first = floorSeen === null; floorSeen = news.floors; if (!first && MAP) { floorNotes = {}; const f = level && level.floor.key; for (const k in caves) delete caves[k]; await remake(); for (const k in looks) { const d = REG.find(r => r.id === k); if (d) feedCaves(d); } if (f) setLevel(floorFor(f)); shapes(MAP); } } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
+  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); const bl = JSON.stringify([news.browsers, news.browser, !!news.door]); if (bl !== browsersSeen) { browsersSeen = bl; if (group === 'look' && MAP) refresh(); } if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } if (!movedIn) { movedIn = true; await moveIn(); recover(); } await askBrowser(); handOver(); await loadSubs(); } if (news.floors !== floorSeen) { const first = floorSeen === null; floorSeen = news.floors; if (!first && MAP) { floorNotes = {}; const f = level && level.floor.key; for (const k in caves) delete caves[k]; await remake(); for (const k in looks) { const d = REG.find(r => r.id === k); if (d) feedCaves(d); } if (f) setLevel(floorFor(f)); shapes(MAP); } } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
   setTimeout(listen, news.busy ? 2000 : 8000);
 }
 async function start() {

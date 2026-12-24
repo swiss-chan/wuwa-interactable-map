@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -113,6 +114,45 @@ func fullest(l []backup) (n int) {
 	return
 }
 
+// The page also sends its progress right after every change. That goes to one file that is always written over.
+func latestFile() string { return filepath.Join(backupDir(), "latest.json") }
+
+func keepLatest(b []byte) bool {
+	if _, ok := readBackup(b); !ok {
+		return false
+	}
+	latestTurn.Lock()
+	defer latestTurn.Unlock()
+	os.MkdirAll(backupDir(), 0o755)
+	return put(latestFile(), b) == nil
+}
+
+var latestTurn sync.Mutex
+
+func latest() (backup, bool) {
+	s, err := os.Stat(latestFile())
+	if err != nil {
+		return backup{}, false
+	}
+	b, _ := os.ReadFile(latestFile())
+	p, ok := readBackup(b)
+	return backup{"latest.json", b, s.ModTime(), p}, ok
+}
+
+// Markers that an older backup has as collected and the newest one does not, with the time of the last backup that had them.
+func missing(l []backup) [][2]any {
+	out, seen := [][2]any{}, map[string]bool{}
+	for i, o := range l {
+		for _, id := range o.Got {
+			if !seen[id] && i > 0 {
+				out = append(out, [2]any{id, o.at.UnixMilli()})
+			}
+			seen[id] = true
+		}
+	}
+	return out
+}
+
 // Tells the page about the newest backup, and about the fullest one when that is older.
 func showBackups() {
 	type row struct {
@@ -122,6 +162,9 @@ func showBackups() {
 		Data json.RawMessage `json:"data"`
 	}
 	l, out := backups(), []row{}
+	if n, ok := latest(); ok && (len(l) == 0 || n.at.After(l[0].at) && heart(n.body) != heart(l[0].body)) {
+		l = append([]backup{n}, l...)
+	}
 	if len(l) > 0 {
 		out = append(out, row{l[0].at.UnixMilli(), len(l[0].Got), len(l[0].Pins), l[0].body})
 		if m := fullest(l); m > 0 {
@@ -132,7 +175,8 @@ func showBackups() {
 	if err != nil {
 		return
 	}
-	put(filepath.Join(data, "backup.js"), []byte("WUWA_BACKUP("+string(b)+");"))
+	gone, _ := json.Marshal(missing(l))
+	put(filepath.Join(data, "backup.js"), []byte("WUWA_BACKUP("+string(b)+","+string(gone)+");"))
 	keeps = time.Now().Format("150405.000")
 }
 
@@ -199,6 +243,14 @@ func openDoor() {
 				return
 			}
 			fmt.Fprint(w, n)
+			return
+		}
+		if err == nil && r.URL.Path == "/"+key+"/latest" {
+			if !keepLatest(bytes.TrimSpace(b)) {
+				http.Error(w, "", http.StatusBadRequest)
+				return
+			}
+			io.WriteString(w, "ok")
 			return
 		}
 		if err != nil || r.URL.Path != "/"+key || !keep(bytes.TrimSpace(b), time.Now()) {
