@@ -129,9 +129,15 @@ onmessage = async e => {
     if (q.do === 'prep') { await overview(maps[q.id]); postMessage({done: 'prep', id: q.id}); return; }
     const t0 = performance.now(); let r;
     if (q.do === 'find') r = await find(q); else if (q.do === 'near') r = await around(q); else r = await track(q);
-    postMessage({done: q.do, id: q.id, n: q.n, ms: performance.now() - t0, ...r});
+    postMessage({done: q.do, id: q.id, n: q.n, ms: performance.now() - t0, bg: q.bg, ...r}); if (q.do === 'track' && r.s > .5) scout(q, r);
   } catch (x) { postMessage({done: q.do, id: q.id, n: q.n, error: String(x && x.message || x)}); }
 };
+/* Gets the map around you ready, and what lies ahead first, so walking on never has to wait for it. */
+let scouting = false;
+async function scout(q, r) {
+  if (scouting) return; const m = r.lv ? onFloor(maps[q.id], r.lv) : maps[q.id], w = 256 * mpp(m, m.fine), n = 1 << m.fine;
+  for (const [x, y, d] of [[r.x + q.u * 2, r.y + q.v * 2, 100], [r.x + q.u * 6, r.y + q.v * 6, 100], [r.x, r.y, 190]]) for (let ty = Math.max(0, Math.floor((y - d) / w)); ty <= Math.min(n - 1, (y + d) / w); ty++) for (let tx = Math.max(0, Math.floor((x - d) / w)); tx <= Math.min(n - 1, (x + d) / w); tx++) if (!sharp.has(m.id + '/' + m.fine + '/' + tx + '/' + ty)) { scouting = true; try { await sharpTile(m, m.fine, tx, ty); } catch (e) {} scouting = false; return; }
+}
 const pack = s => new Blob([Uint8Array.from(atob(s), c => c.charCodeAt(0))]);
 const rest = q => new Promise(k => setTimeout(k)).then(() => { if (q.n !== latest) throw Error('stopped'); });
 /* Close-up pictures come from the page in small groups, only where they are needed. */
@@ -192,7 +198,7 @@ const sharp = new Map();
 function sharpTile(m, z, tx, ty) {
   const k = m.id + '/' + z + '/' + tx + '/' + ty; let p = sharp.get(k); if (p) { sharp.delete(k); sharp.set(k, p); return p; }
   p = (async () => { const b = Math.max(2, Math.round(AREA / mpp(m, z))), a = await raw(m, z, tx * 256 - b, ty * 256 - b, 256 + 2 * b, 256 + 2 * b), f = detail(a.d, a.w, a.h, 3, b), o = new Float32Array(256 * 256 * 3); for (let y = 0; y < 256; y++) o.set(f.subarray(((y + b) * a.w + b) * 3, ((y + b) * a.w + b + 256) * 3), y * 768); return o; })();
-  sharp.set(k, p); p.catch(() => sharp.delete(k)); if (sharp.size > 20) sharp.delete(sharp.keys().next().value); return p;
+  sharp.set(k, p); p.catch(() => sharp.delete(k)); if (sharp.size > 40) sharp.delete(sharp.keys().next().value); return p;
 }
 async function cut(m, z, x0, y0, w, h, keep) {
   if (keep) {
@@ -274,24 +280,43 @@ function likeMost(p, im, cx, cy) {
 /* The game's minimap covers about 160 m from side to side. The circle is drawn by hand, so sizes close to that are tried first and the full range only if they fail. */
 const USUAL = [136, 144, 152, 160, 168, 178, 188], DIAS = []; for (let d = 90; d < 460; d *= 1.11) DIAS.push(d);
 
-async function best(m, pic, x, y, reach, dias, z, keep) {
-  const k = mpp(m, z), cx = Math.round(x / k), cy = Math.round(y / k), r = Math.ceil(reach / k), pad = Math.ceil(Math.max(...dias) / 2 / k) + 2, x0 = cx - r - pad, y0 = cy - r - pad;
+async function best(m, pic, x, y, reach, dias, z, keep, lean = 0) {
+  const k = mpp(m, z), cx = Math.round(x / k), cy = Math.round(y / k), r = Math.ceil(reach / k), pad = Math.ceil(Math.max(...dias) / 2 / k) + 3, x0 = cx - r - pad, y0 = cy - r - pad;
   const im = await cut(m, z, x0, y0, (r + pad) * 2 + 1, (r + pad) * 2 + 1, keep); let top = {s: -1};
   for (const dia of dias) {
-    const p = points(pic, dia, k, 500), step = r > 6 ? 2 : 1; let b = {s: -1};
-    for (let v = -r; v <= r; v += step) for (let u = -r; u <= r; u += step) { const s = like(p, im, u + r + pad, v + r + pad); if (s > b.s) b = {s, u, v}; }
-    if (step > 1) { const c = b; for (let v = c.v - 1; v <= c.v + 1; v++) for (let u = c.u - 1; u <= c.u + 1; u++) { const s = like(p, im, u + r + pad, v + r + pad); if (s > b.s) b = {s, u, v}; } }
+    /* Of two spots that fit about as well, the one where you are expected wins. */
+    const p = points(pic, dia, k, 500), step = r > 6 ? 2 : 1; let b = {s: -1, t: -1}; const test = (u, v) => { const s = like(p, im, u + r + pad, v + r + pad), t = s - lean * k * k * (u * u + v * v); if (t > b.t) b = {s, t, u, v}; };
+    for (let v = -r; v <= r; v += step) for (let u = -r; u <= r; u += step) test(u, v);
+    if (step > 1) { const c = b; for (let v = c.v - 1; v <= c.v + 1; v++) for (let u = c.u - 1; u <= c.u + 1; u++) test(u, v); }
     const sc = likeMost(p, im, b.u + r + pad, b.v + r + pad);
-    if (sc > top.s) {
+    if (sc > top.s + (keep && top.s > 0 ? .015 : 0)) {
       const f = (a, c, d) => { const q = a - 2 * c + d; return q < 0 ? Math.max(-.5, Math.min(.5, (a - d) / (2 * q))) : 0; }, A = (u, v) => like(p, im, u + r + pad, v + r + pad);
       top = {s: sc, dia, x: (cx + b.u + f(A(b.u - 1, b.v), b.s, A(b.u + 1, b.v)) + .5) * k, y: (cy + b.v + f(A(b.u, b.v - 1), b.s, A(b.u, b.v + 1)) + .5) * k};
     }
   }
-  return top;
+  if (keep && top.s > .4) settle(pic, im, k, top); return top;
+}
+/* The last bit, finer than the dots of the map: compares dot by dot at in-between places. */
+function settle(pic, im, k, top) {
+  const art = flatten(pic, AREA), ok = plain(pic), g = top.dia / OUT / k, {d, w, h} = im, bx = top.x / k - .5 - im.x0, by = top.y / k - .5 - im.y0, U = [], V = [], A = [];
+  for (let y = 3; y < OUT; y += 3) for (let x = 3; x < OUT; x += 3) { const q = Math.hypot(x - 63.5, y - 63.5); if (q < 11 || q > 57 || !ok[y * OUT + x]) continue; U.push((x - 63.5) * g); V.push((y - 63.5) * g); const j = (y * OUT + x) * 3; A.push(art[j], art[j + 1], art[j + 2]); }
+  let n = U.length; if (n < 200) return; const M = new Float32Array(n * 3), take = new Uint8Array(n).fill(1);
+  const score = (dx, dy) => {
+    let ma = 0, mb = 0, aa = 0, bb = 0, ab = 0, c = 0;
+    for (let i = 0; i < n; i++) {
+      if (!take[i]) continue; const X = bx + dx + U[i], Y = by + dy + V[i], a = Math.floor(X), b = Math.floor(Y); if (a < 0 || b < 0 || a > w - 2 || b > h - 2) continue; const e = X - a, f = Y - b, j = (b * w + a) * 3, q = j + w * 3;
+      for (let o = 0; o < 3; o++) { const m = (d[j + o] * (1 - e) + d[j + 3 + o] * e) * (1 - f) + (d[q + o] * (1 - e) + d[q + 3 + o] * e) * f, v = A[i * 3 + o]; M[i * 3 + o] = m; ma += v; mb += m; aa += v * v; bb += m * m; ab += v * m; c++; }
+    }
+    if (!c) return 0; aa -= ma * ma / c; bb -= mb * mb / c; ab -= ma * mb / c; score.g = bb > 0 ? ab / bb : 0; return aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : 0;
+  };
+  /* Dots that do not fit, such as icons, are left out. */
+  score(0, 0); const e = new Float32Array(n); for (let i = 0; i < n; i++) for (let o = 0; o < 3; o++) e[i] += Math.abs(A[i * 3 + o] - score.g * M[i * 3 + o]); const lim = Float32Array.from(e).sort()[Math.floor(n * .75)]; for (let i = 0; i < n; i++) if (e[i] > lim) take[i] = 0;
+  let x = 0, y = 0; for (const s of [.8, .5, .35]) { const c = score(x, y), f = (a, b) => { const q = a - 2 * c + b; return q < 0 ? Math.max(-s, Math.min(s, s * (a - b) / (2 * q))) : 0; }, u = f(score(x - s, y), score(x + s, y)), v = f(score(x, y - s), score(x, y + s)); x += u; y += v; }
+  if (Math.hypot(x, y) < 1.6) { top.x += x * k; top.y += y * k; }
 }
 const sizes = q => q.all ? DIAS : q.std ? [160] : q.hand ? USUAL : [150, 160, 170];
 async function track(q) {
-  const m = maps[q.id], d = q.dia, dias = q.wide ? [d * .94, d, d * 1.06] : [d], on = q.lv ? onFloor(m, q.lv) : m; let r = {...await best(on, q.pic, q.x, q.y, Math.min(q.reach, q.quick || 99), dias, m.fine, true), lv: q.lv || null}, alt = null;
+  const m = maps[q.id], d = q.dia, dias = q.wide ? [d, d * .94, d * 1.06] : [d], on = q.lv ? onFloor(m, q.lv) : m; let r = {...await best(on, q.pic, q.x, q.y, Math.min(q.reach, q.quick || 99), dias, m.fine, true, q.quick ? .0006 : 0), lv: q.lv || null}, alt = null;
   /* It looks close by first, and only further away when that does not fit as well as usual. */
   if (q.quick && q.quick < q.reach && r.s < q.usual * .85) { const w = await best(on, q.pic, q.x, q.y, q.reach, dias, m.fine, true); if (w.s > r.s) r = {...w, lv: r.lv}; }
   for (const k of q.alts || []) { const a = await best(k ? onFloor(m, k) : m, q.pic, q.x, q.y, q.reach, [d], m.fine, true); if (!alt || a.s > alt.s) alt = {...a, lv: k || null}; }
@@ -409,7 +434,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 30;
+const APP = 31;
 /* In the miniplayer the controls of the map live in a menu of their own (shade), apart from its own looks. */
 let shade = null; const $ = id => shade && shade.getElementById(id) || document.getElementById(id), hitOf = e => e.composedPath()[0];
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
@@ -575,7 +600,11 @@ function colorOf(name) {
 window.WUWA_REGIONS = l => { REG = l; };
 const waiting = {}, sets = {};
 /* Pulls in one of the files WuWa Map downloaded. */
+const pulls = new Map();
 function pull(src, key) {
+  if (pulls.has(key)) return pulls.get(key); const p = fetchPart(src, key), done = () => pulls.delete(key); pulls.set(key, p); p.then(done, done); return p;
+}
+function fetchPart(src, key) {
   return new Promise((ok, no) => { waiting[key] = ok; const e = document.createElement('script'); e.src = src; e.onload = () => { e.remove(); setTimeout(() => no(Error('A map file could not be read. Open WuWa Map again to repair it.')), 50); }; e.onerror = () => { e.remove(); no(Error('A map file is missing. Open WuWa Map again to repair it.')); }; document.head.append(e); });
 }
 window.WUWA_MARKERS = (id, b64) => waiting['m' + id](b64);
@@ -739,7 +768,7 @@ async function go(id, at) {
   else if (using) types.forEach(t => using.full.includes(t.group) && on.add(t.name));
   else for (const t of types) if (!known.has(t.name) && starter(t)) on.add(t.name);
   types.forEach(t => known.add(t.name)); save('wuwa-known', [...known]); save('wuwa-on', [...on]);
-  $('where').textContent = called(d); save('wuwa-region', id); me = near = here = calm = null; route = []; panned = false;
+  $('where').textContent = called(d); save('wuwa-region', id); me = near = here = calm = way = see = null; route = []; panned = false;
   if (at) arrive(at); else home(); shapes(d);
   refresh();
 }
@@ -794,21 +823,23 @@ function shown() {
 /* Draws the map into any canvas; the main map and miniplayer share it. */
 function paint(c, w, h, v, small) {
   c.fillStyle = '#070a10'; c.fillRect(0, 0, w, h);
-  const X = u => (u - v.x) * v.s + w / 2, Y = u => (u - v.y) * v.s + h / 2;
+  const X = u => (u - v.x) * v.s + w / 2, Y = u => (u - v.y) * v.s + h / 2, at = me && see || me;
+  /* The pictures lie on one fixed grid that moves as a whole, so they glide along with the markers. Each is a dot larger, which hides the joints. */
+  const lay = (i, x, y, sp) => { const a = Math.round(x * v.s), b = Math.round(y * v.s); c.drawImage(i, a - v.x * v.s + w / 2, b - v.y * v.s + h / 2, Math.round((x + sp) * v.s) - a + 1, Math.round((y + sp) * v.s) - b + 1); };
   const u0 = v.x - w / 2 / v.s, u1 = v.x + w / 2 / v.s, w0 = v.y - h / 2 / v.s, w1 = v.y + h / 2 / v.s;
   const want = Math.max(MAP.minZoom, Math.min(MAP.maxZoom, Math.ceil(Math.log2(v.s * MAP.size / 256) - .3)));
   c.imageSmoothingEnabled = true;
-  if (MAP.flat) { const sp = 850; for (let tx = Math.max(0, Math.floor(u0 / sp)); tx <= Math.min((1 << MAP.coarse) - 1, u1 / sp); tx++) for (let ty = Math.max(0, Math.floor(w0 / sp)); ty <= Math.min((1 << MAP.coarse) - 1, w1 / sp); ty++) { const t = sheet(tx, ty, v.s * sp > 330); if (t) { const a = Math.floor(X(tx * sp)), b = Math.floor(Y(ty * sp)); c.drawImage(t, a, b, Math.ceil(X((tx + 1) * sp)) - a, Math.ceil(Y((ty + 1) * sp)) - b); } } }
+  if (MAP.flat) { const sp = 850; for (let tx = Math.max(0, Math.floor(u0 / sp)); tx <= Math.min((1 << MAP.coarse) - 1, u1 / sp); tx++) for (let ty = Math.max(0, Math.floor(w0 / sp)); ty <= Math.min((1 << MAP.coarse) - 1, w1 / sp); ty++) { const t = sheet(tx, ty, v.s * sp > 330); if (t) lay(t, tx * sp, ty * sp, sp); } }
   else for (let z = MAP.minZoom; z <= want; z++) {
     if (z < want && z !== MAP.minZoom && z < want - 1) continue;
     const sp = MAP.size / (1 << z);
     for (let tx = Math.max(0, Math.floor(u0 / sp)); tx <= u1 / sp; tx++) for (let ty = Math.max(0, Math.floor(w0 / sp)); ty <= w1 / sp; ty++) {
-      const t = tile(z, tx, ty); if (t) { const a = Math.floor(X(tx * sp)), b = Math.floor(Y(ty * sp)); c.drawImage(t, a, b, Math.ceil(X((tx + 1) * sp)) - a, Math.ceil(Y((ty + 1) * sp)) - b); }
+      const t = tile(z, tx, ty); if (t) lay(t, tx * sp, ty * sp, sp);
     }
   }
   if (level) {
     c.fillStyle = 'rgba(5,8,13,.66)'; c.fillRect(0, 0, w, h);
-    for (const t of level.floor.tiles) { if (t.x > u1 || t.y > w1 || t.x + 850 < u0 || t.y + 850 < w0) continue; const i = floorPic(t.src), a = Math.floor(X(t.x)), b = Math.floor(Y(t.y)); if (i) c.drawImage(i, a, b, Math.ceil(X(t.x + 850)) - a, Math.ceil(Y(t.y + 850)) - b); }
+    for (const t of level.floor.tiles) { if (t.x > u1 || t.y > w1 || t.x + 850 < u0 || t.y + 850 < w0) continue; const i = floorPic(t.src); if (i) lay(i, t.x, t.y, 850); }
   } else if (looksLike.caves) for (const a of caves[MAP.id] || []) if (a.shape && a.box[0] < u1 && a.box[1] < w1 && a.box[2] > u0 && a.box[3] > w0) c.drawImage(a.shape, X(a.box[0]), Y(a.box[1]), (a.box[2] - a.box[0]) * v.s, (a.box[3] - a.box[1]) * v.s);
   const zones = looksLike.subs && !level ? subsOf(MAP) : null; if (zones) { c.save(); c.translate(X(0), Y(0)); c.scale(v.s, v.s); c.lineJoin = 'round'; c.lineWidth = 3.5 / v.s; c.strokeStyle = 'rgba(5,8,13,.45)'; c.stroke(zones.path); c.lineWidth = 1.5 / v.s; c.setLineDash([9 / v.s, 6 / v.s]); c.strokeStyle = 'rgba(255,255,255,.6)'; c.stroke(zones.path); c.restore(); }
   const r = (small ? 13 * looksLike.mini : Math.max(8, Math.min(16, 9 + v.s * 6)) * looksLike.size), hits = [], pad = r * 3 / v.s;
@@ -820,7 +851,7 @@ function paint(c, w, h, v, small) {
   if (me && opt.guide && near) {
     const line = (a, b) => { c.beginPath(); c.moveTo(X(a.x), Y(a.y)); c.lineTo(X(b.x), Y(b.y)); c.stroke(); };
     c.strokeStyle = '#ff2d2d'; c.lineWidth = 2.5; c.globalAlpha = .55; for (let i = 1; i < route.length; i++) line(route[i - 1], route[i]); c.globalAlpha = 1;
-    c.lineWidth = 3; c.setLineDash([7, 6]); line(me, near); c.setLineDash([]);
+    c.lineWidth = 3; c.setLineDash([7, 6]); line(at, near); c.setLineDash([]);
   }
   hits.sort((a, b) => b.off - a.off || b.done - a.done || (a.m.type.group === 'travel') - (b.m.type.group === 'travel'));
   for (const q of hits) {
@@ -836,17 +867,17 @@ function paint(c, w, h, v, small) {
   if (me && opt.guide && near) {
     route.forEach((m, i) => { const x = X(m.x) + r * .85, y = Y(m.y) - r * (LIFT + .85); c.beginPath(); c.arc(x, y, 8, 0, 7); c.fillStyle = '#ff2d2d'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = '700 10px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillText(i + 1, x, y + 3.5); c.textAlign = 'left'; });
     /* The name goes under the target, or on the line close to you while the target is out of view. */
-    if (!small) { let x = X(near.x), y = Y(near.y) + 15; const a = X(me.x), b = Y(me.y); if (x < 40 || y < 20 || x > w - 40 || y > h - 20) { const f = 150 / Math.hypot(x - a, y - b); x = a + (x - a) * f; y = b + (y - b) * f; } label(c, near.type.name + ', ' + far(near) + deep(near), x, y); }
-    else { const [x, y] = edge(X(me.x), Y(me.y), X(near.x), Y(near.y) + 17, 34, 48, w - 34, h - 10); label(c, far(near).replace(/ \S+$/, ''), x, y, 14); }
+    if (!small) { let x = X(near.x), y = Y(near.y) + 15; const a = X(at.x), b = Y(at.y); if (x < 40 || y < 20 || x > w - 40 || y > h - 20) { const f = 150 / Math.hypot(x - a, y - b); x = a + (x - a) * f; y = b + (y - b) * f; } label(c, near.type.name + ', ' + far(near) + deep(near), x, y); }
+    else { const [x, y] = edge(X(at.x), Y(at.y), X(near.x), Y(near.y) + 17, 34, 48, w - 34, h - 10); label(c, far(near).replace(/ \S+$/, ''), x, y, 14); }
   }
   for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y) - r * LIFT; if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, p.color || PIN); label(c, p.name, px, py + r * LIFT + 14); hits.push({pin: p, px, py}); }
   if (me) {
-    const a = X(me.x), b = Y(me.y), old = performance.now() - seenAt > 3000;
+    const a = X(at.x), b = Y(at.y), hd = see ? see.h : heading, ca = cam && (see && see.c !== null ? see.c : cam.a), old = performance.now() - seenAt > 3000;
     if (cam && !old && performance.now() - cam.at < 4000) {
-      const x = a + 13 * Math.cos(heading), y = b + 13 * Math.sin(heading), R = small ? 62 : 84, g = c.createRadialGradient(x, y, 0, x, y, R); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(.7, 'rgba(255,255,255,.26)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-      c.beginPath(); c.moveTo(x, y); c.arc(x, y, R, cam.a - Math.PI / 4, cam.a + Math.PI / 4); c.closePath(); c.fillStyle = g; c.fill();
+      const x = a + 13 * Math.cos(hd), y = b + 13 * Math.sin(hd), R = small ? 62 : 84, g = c.createRadialGradient(x, y, 0, x, y, R); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(.7, 'rgba(255,255,255,.26)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.beginPath(); c.moveTo(x, y); c.arc(x, y, R, ca - Math.PI / 4, ca + Math.PI / 4); c.closePath(); c.fillStyle = g; c.fill();
     }
-    c.save(); c.translate(a, b); c.rotate(heading); c.beginPath(); c.moveTo(15, 0); c.lineTo(-10, 10); c.lineTo(-5, 0); c.lineTo(-10, -10); c.closePath();
+    c.save(); c.translate(a, b); c.rotate(hd); c.beginPath(); c.moveTo(15, 0); c.lineTo(-10, 10); c.lineTo(-5, 0); c.lineTo(-10, -10); c.closePath();
     c.fillStyle = old ? '#8b96a5' : looksLike.arrow; c.strokeStyle = '#06120c'; c.lineWidth = 3; c.stroke(); c.fill(); c.restore();
   }
   return hits;
@@ -860,7 +891,13 @@ function label(c, s, x, y, z = 12) { c.font = '600 ' + z + 'px "Segoe UI",sans-s
 
 const map = $('map'), mctx = map.getContext('2d'); let hits = [];
 function fit(c, win) { const d = win.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); } c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); return [w, h]; }
-function frame() { if (nearId) dirty = true; if (dirty && MAP) { dirty = false; const [w, h] = fit(map, window); floorBox(); hits = paint(mctx, w, h, view, false); if (popped) place(); } requestAnimationFrame(frame); }
+/* Draws when something changed, and on every picture of the screen while you move (at most about 80 a second). */
+let drawnAt = 0;
+function frame(at) {
+  const now = at || performance.now(), on = glide(now) * view.s > .04; if (nearId || on && now - drawnAt > 10.5) dirty = true;
+  if (dirty && MAP) { dirty = false; drawnAt = now; if (see) { see.done = {...see}; if (opt.follow && !pd) { view.x = see.x; view.y = see.y; } } const [w, h] = fit(map, window); floorBox(); hits = paint(mctx, w, h, view, false); if (popped) place(); }
+  requestAnimationFrame(frame);
+}
 /* A new window size keeps the whole region in view, as long as nobody has moved the map yet. */
 let homed = null;
 /* The small button in the corner, or H, leaves only the map. */
@@ -1114,7 +1151,7 @@ function places(first) {
 }
 function unfold(id, yes = !unfoldedMaps.has(id)) { yes ? unfoldedMaps.add(id) : unfoldedMaps.delete(id); places(); }
 function showPlaces(yes) { $('places').hidden = !yes; $('where').setAttribute('aria-expanded', yes); if (yes) { $('found').hidden = true; $('placeq').value = ''; places(true); $('placeq').focus(); } }
-function choose(id, sub) { showPlaces(false); if (MINI) { if (MAP && id === MAP.id) { if (sub) goSub(sub); else fitAll(); return; } wantSub = {id, sub, at: Date.now()}; menu(false); $('all').close(); return act('go', id); } $('where').focus(); if (sub && MAP && id === MAP.id) return goSub(sub); if (sub && !stream) return go(id).then(() => goSub(sub)).catch(e => say(e.message, 'bad')); if (stream) mode = 'find'; go(id).then(() => { if (stream) look(); }).catch(e => say(e.message, 'bad')); }
+function choose(id, sub) { showPlaces(false); if (MINI) { if (MAP && id === MAP.id) { if (sub) goSub(sub); else fitAll(); return; } wantSub = {id, sub, at: Date.now()}; menu(false); $('all').close(); return act('go', id); } $('where').focus(); if (sub && MAP && id === MAP.id) return goSub(sub); if (sub && !stream) return go(id).then(() => goSub(sub)).catch(e => say(e.message, 'bad')); if (stream) { mode = 'find'; chosen = {id, until: performance.now() + STAY}; } go(id).then(() => { if (stream) { look(); say('Looking for you on the ' + called(MAP) + ' map only, for a minute.'); } }).catch(e => say(e.message, 'bad')); }
 $('where').onclick = () => showPlaces($('places').hidden);
 $('placeq').oninput = () => places(true);
 $('placeq').onkeydown = e => {
@@ -1349,20 +1386,22 @@ function restore() {
 /* ---------- Tracking: find the minimap's picture on the big map ---------- */
 const video = document.createElement('video'); video.muted = true; video.playsInline = true;
 const crop = document.createElement('canvas'), cctx = crop.getContext('2d', {willReadFrequently: true}); crop.width = crop.height = 128;
-let stream = null, ring = load('wuwa-ring', null), dia = 0, mode = 'off', busy = false, turn = 0, ticks = 0, lostAt = 0, tries = 0, speed = {x: 0, y: 0}, lastScore = 0, log = [], maybe = null, foundAt = 0, nearId = null, nearSince = 0, nearSeen = 0, order = [], pool = [], usual = 0, arrowSeen = false, waitFrom = 0, hidden = false, seekAt = 0, goneAt = 0, steady = 0, peekAt = 0, lastSpot = null, soon = [], panned = false, skip = [], lastSave = 0;
+let stream = null, ring = load('wuwa-ring', null), dia = 0, mode = 'off', busy = false, turn = 0, ticks = 0, lostAt = 0, tries = 0, lastScore = 0, log = [], maybe = null, foundAt = 0, nearId = null, nearSince = 0, nearSeen = 0, order = [], pool = [], usual = 0, arrowSeen = false, waitFrom = 0, hidden = false, seekAt = 0, goneAt = 0, steady = 0, peekAt = 0, lastSpot = null, soon = [], panned = false, skip = [], lastSave = 0;
 if (on) on = new Set(on);
 if (ring && !ring.hand) ring = null;
 const looks = {};
-const finder = new Worker(URL.createObjectURL(new Blob([$('finder').textContent], {type: 'text/javascript'})));
+/* Two of the same: one follows you, the other does the long searches, so those never hold up the first. */
+const finder = new Worker(URL.createObjectURL(new Blob([$('finder').textContent], {type: 'text/javascript'}))), scanner = new Worker(URL.createObjectURL(new Blob([$('finder').textContent], {type: 'text/javascript'})));
+const tell = q => { finder.postMessage(q); scanner.postMessage(q); };
 /* Gives the finder the pictures of a region the first time it is needed. */
 function feed(id) {
-  const d = REG.find(r => r.id === id), give = async pics => { finder.postMessage({do: 'map', id, size: d.size, coarse: d.coarse, fine: d.fine, flat: !!d.flat, blocks: d.blocks, pics}); await feedCaves(d); };
+  const d = REG.find(r => r.id === id), give = async pics => { tell({do: 'map', id, size: d.size, coarse: d.coarse, fine: d.fine, flat: !!d.flat, blocks: d.blocks, pics}); await feedCaves(d); };
   return looks[id] = looks[id] || (d.flat ? give({}) : pull('data/' + id + '/look/c.js?' + d.stamp, 'l' + id + 'c').then(give)).catch(e => { delete looks[id]; throw e; });
 }
 /* The floors under a region, for the finder. It asks for their pictures when it needs them. */
 async function feedCaves(d) {
   const o = await notes(d), l = []; try { for (const a of o ? caves[d.id] || cavesOf(d, o) : []) for (const f of a.floors) l.push({key: f.key, area: a.id, tiles: f.tiles.filter(t => t.r > 0).map(t => ({x: t.x, y: t.y, mx: t.mx, my: t.my, r: t.r, name: t.src.split('/').pop()}))}); } catch (e) { console.warn('floors', d.id, e); }
-  finder.postMessage({do: 'caves', id: d.id, caves: l});
+  tell({do: 'caves', id: d.id, caves: l});
 }
 /* deck: the floor the tracker sees you on, null for the surface. The map follows when it changes. */
 let deck = null, swap = 0;
@@ -1372,7 +1411,7 @@ const placeName = () => { const q = deck && floorFor(deck); return called(MAP) +
 let ready = new Set(), prepping = false;
 function prepare() {
   if (prepping || !MAP) return; const d = [MAP, ...REG].find(r => !ready.has(r.id)); if (!d) return;
-  prepping = true; ready.add(d.id); feed(d.id).then(() => finder.postMessage({do: 'prep', id: d.id})).catch(() => { prepping = false; });
+  prepping = true; ready.add(d.id); feed(d.id).then(() => scanner.postMessage({do: 'prep', id: d.id})).catch(() => { prepping = false; });
 }
 $('track').onclick = async () => {
   if (stream) return stopTrack();
@@ -1393,7 +1432,9 @@ function begin() {
 function stopTrack() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); say('Tracking stopped.'); miniDirty = true; }
 function look() { soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + called(MAP) + ' map\u2026'); }
 /* The regions you were in lately are searched first. */
-function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; }
+function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; if (chosen && performance.now() > chosen.until) chosen = null; if (chosen) order = [chosen.id]; }
+/* A map picked by hand stays open: for a while you are looked for on no other one. */
+let chosen = null; const STAY = 60000;
 /* Where the game draws its minimap. Sizes follow a 1920 by 1080 screen. */
 function standard() { const w = video.videoWidth, h = video.videoHeight, k = Math.min(w / 1920, h / 1080); return {x: 122 * k / w, y: 115 * k / h, r: 92 * k / h, std: true}; }
 /* A window with a title bar has everything a little lower. */
@@ -1427,14 +1468,19 @@ function snap(at) {
   cctx.drawImage(video, c.x * w - r, c.y * h - r, r * 2, r * 2, 0, 0, 128, 128); return cctx.getImageData(0, 0, 128, 128).data;
 }
 async function send() {
+  /* An answer that never comes must not stop everything. */
+  if (busy && mode === 'track' && performance.now() - sentAt > 5000) { busy = false; turn++; }
   if (busy || !stream || !video.videoWidth || $('boxdlg').open || !MAP || mode === 'off') return;
-  const now = performance.now();
+  const now = performance.now(); if (mode === 'track' && !me) return look();
   /* Between full searches it keeps an eye on where you were last seen, for when you leave a cave, a building or open water. */
+  if (chosen) { soon = soon.filter(q => (q.id || MAP.id) === chosen.id); if (lastSpot && lastSpot.id !== chosen.id) lastSpot = null; }
   if (mode === 'find' && soon.length) { spot = soon.shift(); mode = 'near'; }
   else if (mode === 'find' && now < foundAt) { if (!lastSpot || now < peekAt) return; peekAt = now + 1000; spot = lastSpot; mode = 'near'; }
   const hand = ring && ring.hand; let pic = ring && snap(), ok = pic && arrow(pic, hand ? 0 : 9);
   /* The same picture again tells nothing new. */
-  if (ok && mode === 'track' && !lostAt && lastPic && settled) { let same = true; for (let i = 0; i < pic.length; i += 4) if (pic[i + 1] !== lastPic[i + 1]) { same = false; break; } if (same) { seenAt = goneAt = now; if (cam) cam.at = now; if (headAt > 0) headAt = now; auto(); if (now - sameAt > 900) { sameAt = now; dirty = miniDirty = true; } return; } }
+  if (ok && mode === 'track' && !lostAt && lastPic) { let same = true; for (let i = 0; i < pic.length; i += 4) if (pic[i + 1] !== lastPic[i + 1]) { same = false; break; }
+    /* It is looked at more often than the game sends pictures. Only one that stays the same means that you stand still. */
+    if (!same) freshAt = now; else if (now - freshAt < 100) return; else if (settled) { seenAt = goneAt = now; if (cam) cam.at = now; if (headAt > 0) headAt = now; if (reckon(settled.x, settled.y, now)) toMe(); auto(); if (now - sameAt > 900) { sameAt = now; dirty = miniDirty = true; } return; } }
   lastPic = ok && mode === 'track' ? pic.slice() : null;
   if (!ok && !hand && now >= seekAt) {
     seekAt = now + 400; let c = spotMinimap();
@@ -1446,63 +1492,124 @@ async function send() {
   if (ok) goneAt = now;
   if (ok) { arrowSeen = true; if (hidden) { hidden = false; lostAt = 0; foundAt = 0; say(mode === 'track' ? 'Tracking you on ' + placeName() + '.' : 'Looking for you\u2026', mode === 'track' ? 'ok' : ''); } }
   else if (!hand || arrowSeen || now - waitFrom < 6000) {
-    if (!hidden) waitFrom = now; hidden = true; lostAt = 0; speed = {x: 0, y: 0}; const dark = black(ring ? pic : snap({x: .5, y: .5, r: .4}));
+    if (!hidden) waitFrom = now; hidden = true; lostAt = 0; const dark = black(ring ? pic : snap({x: .5, y: .5, r: .4}));
     return say(dark && now - waitFrom > 3000 ? 'The shared picture is black. Set the game to windowed mode, then share it again.' : arrowSeen ? 'Paused: the minimap is hidden.' : now - waitFrom > 15000 ? 'I cannot see your minimap yet. Close game menus, and check that you shared the game.' : 'Looking for your minimap\u2026', dark && now - waitFrom > 3000 ? 'bad' : '');
   }
-  busy = true; const t = turn; let id = MAP.id;
+  busy = true; sentAt = now; const t = turn; let id = MAP.id;
   if (mode === 'find') id = order[0]; else if (mode === 'near') id = spot.id || id;
   try { await feed(id); } catch (e) { if (t === turn) { busy = false; if (mode === 'find' && order.length > 1) order.shift(); else { mode = 'off'; say(e.message, 'bad'); } } return; }
-  if (t !== turn) return; if (!stream) { busy = false; return; } if (performance.now() - now > 150) pic = snap();
+  if (t !== turn) return; if (!stream) { busy = false; return; } if (performance.now() - now > 150) { pic = snap(); sentAt = performance.now(); }
   const q = {do: mode === 'find' ? 'find' : mode === 'near' ? 'near' : 'track', id, n: t, pic};
   if (mode === 'find') { if (dia) q.dia = dia; q.std = ring.std || ring.exact; q.hand = ring.hand || tries > 1; if (q.std && tries > 1) q.std = false; q.all = tries > 2 && ring.hand; q.caves = id === MAP.id || tries > 0 || load('wuwa-recent', []).slice(0, 2).includes(id); if (id !== MAP.id) say('Checking the ' + REG.find(r => r.id === id).name + ' map\u2026'); }
   else if (mode === 'near') { q.x = spot.x; q.y = spot.y; q.dia = spot.dia; q.std = ring.std || ring.exact; q.hand = ring.hand; }
-  else { q.quick = lostAt ? 0 : 7 + 2 * Math.hypot(speed.x, speed.y); q.usual = usual; q.cam = ticks % 2 === 0; const gap = !lostAt && lastScore < usual * .85 ? 45 : lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = me.x + speed.x; q.y = me.y + speed.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; q.lv = deck;
+  else { const on = coming(sentAt), dt = way ? Math.min(1, (sentAt - way.t) / 1000) : 0; q.u = way ? way.u : 0; q.v = way ? way.v : 0; q.quick = lostAt ? 0 : 7 + 40 * dt; q.usual = usual; q.cam = ticks % 2 === 0; const gap = !lostAt && lastScore < usual * .85 ? 45 : lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = on.x; q.y = on.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; q.lv = deck;
     /* Now and then, and right away when the picture stops matching, the other floors here are looked at too. */
     if (deck || lostAt || ticks % 4 === 0) { const l = below(me.x, me.y, 70).flatMap(a => a.floors.map(f => f.key)); if (deck) l.unshift(''); q.alts = lostAt || ticks % 4 === 0 ? l.filter(k => k !== (deck || '')).slice(0, 12) : []; } }
-  finder.postMessage(q, [pic.buffer]);
+  /* While you are followed on a poor match, the rest of this map is searched on the side for a better one. */
+  if (q.do === 'track' && usual < .64 && now - sideAt > 6000 && ring && !deck) { sideAt = now; const copy = pic.slice(); scanner.postMessage({do: 'find', bg: true, id, n: t, dia: 0, std: ring.std || ring.exact, hand: ring.hand, caves: false, pic: copy}, [copy.buffer]); }
+  (q.do === 'find' ? scanner : finder).postMessage(q, [pic.buffer]);
 }
-finder.onmessage = e => {
-  const r = e.data;
-  if (r.need && r.need.startsWith('cave:')) { const d = REG.find(x => x.id === r.id), a = r.need.slice(5), s = stateOf(d); pull('data/floors/' + s + '/look-' + a + '.js?' + floorSeen, 'lcave' + s + a).then(pics => finder.postMessage({do: 'block', id: r.id, b: r.need, pics}), () => finder.postMessage({do: 'block', id: r.id, b: r.need, pics: {}})); return; }
-  if (r.need) { const d = REG.find(x => x.id === r.id), give = pics => finder.postMessage({do: 'block', id: r.id, b: r.need, pics}); pull('data/' + r.id + '/look/f-' + r.need + '.js?' + d.stamp, 'l' + r.id + 'f-' + r.need).then(give, () => give({})); return; }
+finder.onmessage = scanner.onmessage = e => {
+  const r = e.data, from = e.target;
+  if (r.need && r.need.startsWith('cave:')) { const d = REG.find(x => x.id === r.id), a = r.need.slice(5), s = stateOf(d); pull('data/floors/' + s + '/look-' + a + '.js?' + floorSeen, 'lcave' + s + a).then(pics => from.postMessage({do: 'block', id: r.id, b: r.need, pics}), () => from.postMessage({do: 'block', id: r.id, b: r.need, pics: {}})); return; }
+  if (r.need) { const d = REG.find(x => x.id === r.id), give = pics => from.postMessage({do: 'block', id: r.id, b: r.need, pics}); pull('data/' + r.id + '/look/f-' + r.need + '.js?' + d.stamp, 'l' + r.id + 'f-' + r.need).then(give, () => give({})); return; }
   if (r.done === 'prep') { prepping = false; prepare(); return; }
-  if (r.n !== turn) return; busy = false;
+  if (r.n !== turn) return;
+  if (r.bg) { if (!r.error && mode === 'track' && r.s > .7 && r.s > usual + .15 && r.s - r.next > .1 && Math.hypot(r.x - me.x, r.y - me.y) > 25) { turn++; busy = false; spot = {x: r.x, y: r.y, id: r.id, dia: r.dia, lv: r.lv}; mode = 'near'; } return; }
+  busy = false;
   log.push([r.done, r.id, r.error || +(r.s || 0).toFixed(3), +(r.next || 0).toFixed(3), Math.round(r.dia || 0), Math.round(r.x || 0), Math.round(r.y || 0), Math.round(r.ms || 0)].join(' ')); if (log.length > 80) log.shift();
   if (r.error) { say('Tracking hit a problem: ' + r.error, 'bad'); foundAt = performance.now() + 2000; return; }
   lastScore = r.s;
   if (r.done === 'track') {
+    if (!me || mode !== 'track' || r.id !== MAP.id) return;
     /* Another floor has to fit clearly better, twice in a row, unless this one does not fit at all. */
-    const a = r.alt; if (a && a.s >= (a.lv ? .6 : .55) && a.s > r.s + .1) { if (++swap > 1 || r.s < .42) { toDeck(a.lv); usual = a.s; lostAt = 0; Object.assign(r, a); say('Tracking you on ' + placeName() + '.', 'ok'); } } else if (a) swap = 0;
+    const a = r.alt; if (a && a.s >= (a.lv ? .6 : .55) && a.s > r.s + .1) { if (++swap > 1 || r.s < .42) { toDeck(a.lv); usual = a.s; lostAt = 0; Object.assign(r, a); lastScore = r.s; say('Tracking you on ' + placeName() + '.', 'ok'); } } else if (a) swap = 0;
     /* Judge each reading against how well this place normally matches. */
-    if (r.s >= Math.max(.42, usual * .65)) { usual += (r.s - usual) * .05; if (lostAt) { lostAt = 0; say('Tracking you on ' + placeName() + '.', 'ok'); } dia += (r.dia - dia) * .3; move(r);
+    const ex = coming(sentAt), leap = lostAt && Math.hypot(r.x - ex.x, r.y - ex.y) > 6; settled = null;
+    if (r.s >= Math.max(leap ? .6 : .42, usual * (leap ? .8 : .65))) { usual += (r.s - usual) * .05; agree = 0; if (lostAt) { lostAt = 0; say('Tracking you on ' + placeName() + '.', 'ok'); } dia += (r.dia - dia) * .3; move(r);
       /* The real minimap is always 160 m wide. That corrects a size that was only estimated from the arrow. */
       if (!ring.std && !ring.hand && !ring.exact && r.s > .6 && ++steady > 7) { ring = {...ring, r: ring.r * 160 / dia, exact: true}; dia = 160; steady = 0; } }
-    else { speed = {x: 0, y: 0}; if (!lostAt) lostAt = performance.now(); if (performance.now() - lostAt > 1200) { lostAt = 0; look(); say('Lost you. Looking again\u2026'); } }
+    else {
+      /* A place that fits less well than the last one, but time after time where you are expected, is right all the same. */
+      const p = coming(sentAt); if (r.s >= .55 && Math.hypot(r.x - p.x, r.y - p.y) < 4) { if (++agree > 5) { agree = 0; usual = r.s / .8; lostAt = 0; say('Tracking you on ' + placeName() + '.', 'ok'); return move(r); } } else agree = 0;
+      if (!lostAt) lostAt = performance.now(); if (performance.now() - lostAt > 2000) { lostAt = 0; look(); if (lastSpot) soon.push(lastSpot); say('Lost you. Looking again\u2026'); } }
     return;
   }
   const near = r.done === 'near';
   if (near && spot.last && r.s < .6) { mode = 'find'; return; }
   const sure = ring && (ring.std || ring.hand); /* a minimap found by its arrow alone has to match well */
-  if (near ? r.s >= (sure ? .48 : .6) : r.s >= .65 && r.s - r.next > .15) return lock(r);
+  /* Only the map that is open may win at once. A coast or a rock looks much the same on many maps, so any other one has to beat all of them. */
+  if (near ? r.s >= (sure && r.id === MAP.id ? .48 : .6) : r.id === MAP.id && r.s >= .65 && r.s - r.next > .15 || r.s >= .9 && r.s - r.next >= .2 || r.s >= .8 && r.s - r.next > .15 && load('wuwa-recent', []).slice(0, 3).includes(r.id)) return lock(r);
   if (!near) {
     pool.push(r); order.shift(); if (!tries && r.id === MAP.id && lastSpot && lastSpot.id !== MAP.id) soon.push(lastSpot); if (order.length) return;
     /* No region matched strongly, so try the best of them all. */
-    const rank = r => r.s + Math.min(.15, r.s - r.next); pool.sort((a, b) => rank(b) - rank(a)); const w = pool[0], same = maybe && maybe.id === w.id && Math.hypot(maybe.x - w.x, maybe.y - w.y) < 50; maybe = w;
-    if (w.s >= .55 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .1 || w.s >= .5 && w.s - Math.max(w.next, pool[1] ? pool[1].s : 0) > .12 && same) { spot = {x: w.x, y: w.y, id: w.id, dia: w.dia, lv: w.lv}; mode = 'near'; return; }
+    const late = load('wuwa-recent', []).slice(0, 3); for (const q of pool) q.v = q.s + (q.id === MAP.id ? .06 : late.includes(q.id) ? .04 : 0);
+    pool.sort((a, b) => b.v - a.v); const w = pool[0], rival = pool.find(q => q !== w && !samePlace(q, w)), lead = w.v - (rival ? rival.v : 0), own = w.s - w.next, same = maybe && maybe.id === w.id && Math.hypot(maybe.x - w.x, maybe.y - w.y) < 150; maybe = w;
+    if (w.s >= .65 && lead >= .1 && own > .03 || w.s >= .6 && lead >= .05 && own > .05 && same && pool.length > 1 || pool.length === 1 && w.s >= .68 && own > .08) { spot = {x: w.x, y: w.y, id: w.id, dia: w.dia, lv: w.lv}; mode = 'near'; return; }
+    /* Two maps that both fit very well, time after time, show the same land. The one with more markers there is the right one. */
+    const l = pool.filter(q => q.s >= .8 && q.s > w.s - .1); if (same && l.length > 1) { const t = turn; mode = 'off'; Promise.all(l.map(q => count(REG.find(d => d.id === q.id), q.x, q.y))).then(n => { if (t !== turn) return; const b = l[n.indexOf(Math.max(...n))]; spot = {x: b.x, y: b.y, id: b.id, dia: b.dia, lv: b.lv}; mode = 'near'; }, () => { if (t === turn) mode = 'find'; }); round(); return; }
   }
   if (!near && !ring.std && !ring.hand && tries) { skip.push({...ring, until: performance.now() + 20000}); ring = null; tries = -1; }
-  mode = 'find'; round(); dia = 0; tries++; foundAt = performance.now() + (tries > 3 ? 10000 : 500);
-  say(tries > 1 ? (news.busy ? 'Not in the maps downloaded so far. More are on the way.' : 'Not found yet, still trying. Buildings and open water may not match until you leave them.') : 'Still looking\u2026');
+  mode = 'find'; round(); dia = 0; tries++; foundAt = performance.now() + (tries > 3 ? 5000 : 300);
+  say(chosen ? 'I do not see you on ' + called(MAP) + '. It stays open, and all maps are searched again in a moment.' : tries > 1 ? (news.busy ? 'Not in the maps downloaded so far. More are on the way.' : 'Not found yet, still trying. Buildings and open water may not match until you leave them.') : 'Still looking\u2026');
 };
+/* These maps are cut from one world and overlap at the edges. You belong on the one that has its own markers around you. */
+const WORLD = ['rinascita', 'riccioli-island', 'beohr-waters', 'septimont', 'sanguis'];
+function samePlace(a, b) { if (!WORLD.includes(a.id) || !WORLD.includes(b.id)) return false; const A = REG.find(d => d.id === a.id), B = REG.find(d => d.id === b.id); return Math.hypot(a.x + (A.xOff - B.xOff) / 1e4 - b.x, a.y + (A.yOff - B.yOff) / 1e4 - b.y) < 40; }
+async function count(d, x, y) { let n = 0; if (!sets[d.id]) sets[d.id] = await made(d); for (const t of sets[d.id]) for (const m of t.list) if (Math.hypot(m.x - x, m.y - y) < 300) n++; return n; }
+async function rightful(r) {
+  if (!WORLD.includes(r.id)) return r; const A = REG.find(d => d.id === r.id); let best = r, most = null;
+  for (const B of REG) { if (B.id === r.id || !WORLD.includes(B.id)) continue; const x = r.x + (A.xOff - B.xOff) / 1e4, y = r.y + (A.yOff - B.yOff) / 1e4; if (!(x > 100 && y > 100 && x < B.size - 100 && y < B.size - 100)) continue; if (most === null) { most = await count(A, r.x, r.y); if (most > 2) return r; } const n = await count(B, x, y); if (n > most + 3) { most = n; best = {...r, id: B.id, x, y, lv: null}; } }
+  return best;
+}
+/* Walking or sailing from one of them into the next. */
+let edgeAt = 0;
+function overEdge() {
+  const now = performance.now(); if (now - edgeAt < 2000 || chosen || deck || !WORLD.includes(MAP.id)) return; edgeAt = now; const id = MAP.id, t = turn;
+  rightful({id, x: me.x, y: me.y, s: usual, dia}).then(r => { if (r.id !== id && t === turn && mode === 'track' && MAP.id === id) { turn++; busy = false; take(r); } }).catch(() => {});
+}
 function lock(r) {
+  if (chosen) { chosen = null; return take(r); } if (!WORLD.includes(r.id)) return take(r); const t = turn; mode = 'off'; rightful(r).then(q => { if (t === turn) take(q); }, () => { if (t === turn) take(r); });
+}
+function take(r) {
   lastSpot = {x: r.x, y: r.y, id: r.id, last: true}; panned = false;
   maybe = null; dia = r.dia; usual = r.s; save('wuwa-recent', [r.id, ...load('wuwa-recent', []).filter(i => i !== r.id)].slice(0, 6)); lostAt = 0; const said = () => { toDeck(r.lv); say('Tracking you on ' + placeName() + '.', 'ok'); };
   if (r.id === MAP.id) { mode = 'track'; arrive(r); return said(); }
   mode = 'off'; const t = turn; go(r.id, r).then(() => { if (t === turn) { mode = 'track'; said(); } }).catch(x => say(x.message, 'bad'));
 }
-let spot = null, lastPic = null, sameAt = 0, settled = false;
+let spot = null, lastPic = null, sameAt = 0, settled = null, freshAt = 0, sentAt = 0, agree = 0, sideAt = 0;
 
-function arrive(r) { me = {x: r.x, y: r.y, hx: r.x, hy: r.y}; speed = {x: 0, y: 0}; seenAt = performance.now(); if (opt.follow) { view.x = r.x; view.y = r.y; view.s = Math.max(view.s, 1.5); } nearest(); dirty = miniDirty = true; }
+/* ---------- Smooth movement ---------- */
+/* Every reading is a little off and they do not come evenly. From all of them together follows where you are and how fast you go (u, v in metres a second), and the drawing glides along with that. */
+let way = null, see = null, seeAt = 0, odd = null, held = null;
+const PUSH = 45, ERR = .22, LATE = 45, SOFT = 55, COAST = 260;
+const coast = ms => ms <= 0 ? ms : COAST * (1 - Math.exp(-ms / COAST));
+/* Where you should be at a moment. Without new readings it slows down and stops. */
+const coming = t => { if (!way) return me; const c = coast(t - way.t) / 1000; return {x: way.x + way.u * c, y: way.y + way.v * c}; };
+/* Takes in one reading. False when it cannot be true yet: a leap has to be seen twice. */
+function reckon(x, y, t) {
+  if (!way || t - way.t > 1500) { way = {x, y, u: 0, v: 0, t, a: ERR * ERR, b: 0, c: 30, trail: [{x, y, t}]}; odd = held = null; return true; }
+  const dt = Math.max(.001, (t - way.t) / 1000), p = coming(t), dx = x - p.x, dy = y - p.y, off = Math.hypot(dx, dy);
+  if (off > 4 + 35 * dt) { const again = odd && t - odd.t < 400 && Math.hypot(x - odd.x, y - odd.y) < 4 + 30 * (t - odd.t) / 1000; odd = {x, y, t}; if (!again) return false; way = null; return reckon(x, y, t); } odd = null;
+  /* How sure the place (a) and the speed (c) are, and how they hang together (b). */
+  let a = way.a + dt * (2 * way.b + dt * way.c) + PUSH * dt ** 3 / 3, b = way.b + dt * way.c + PUSH * dt * dt / 2, c = way.c + PUSH * dt;
+  const R = ERR * ERR, wild = off * off / (a + R); if (wild > 9) { const f = Math.min(6, wild / 9); a *= f; b *= f; c *= f; }
+  const k = a / (a + R), l = b / (a + R), trail = way.trail; way = {x: p.x + k * dx, y: p.y + k * dy, u: way.u + l * dx, v: way.v + l * dy, t, a: (1 - k) * a, b: (1 - k) * b, c: c - l * b};
+  /* Standing still is really still. */
+  const l2 = way.trail = [...trail, {x: way.x, y: way.y, t}]; while (l2.length > 2 && t - l2[1].t > 400) l2.shift(); const moved = Math.hypot(way.x - l2[0].x, way.y - l2[0].y);
+  if (held) { if (moved > .55 || Math.hypot(way.x - held.x, way.y - held.y) > .75) held = null; } else if (moved < .22 && t - l2[0].t > 300) held = {x: way.x, y: way.y}; return true;
+}
+function toMe() { const q = held || way; me.x = q.x; me.y = q.y; }
+/* What the miniplayer needs to glide along by itself. */
+const wayNow = () => way && {x: held ? held.x : way.x, y: held ? held.y : way.y, u: held ? 0 : way.u, v: held ? 0 : way.v, t: way.t + performance.timeOrigin};
+/* Moves what is drawn (see) a step closer. Says how many metres it is from what was drawn last. */
+function glide(now) {
+  if (!me || !way) { see = null; return 0; } const q = MINI || !held ? way : {...held, u: 0, v: 0}, c = coast(now - way.t - LATE) / 1000, x = q.x + q.u * c, y = q.y + q.v * c, dt = now - seeAt, ang = cam ? cam.a : null; seeAt = now;
+  if (!see || dt > 600 || Math.hypot(x - see.x, y - see.y) > 25) { see = {x, y, h: heading, c: ang, done: null}; return 99; }
+  const k = 1 - Math.exp(-dt / SOFT), g = 1 - Math.exp(-dt / 75); see.x += (x - see.x) * k; see.y += (y - see.y) * k; see.h += turnBy(see.h, heading) * g; see.c = ang === null ? null : see.c === null ? ang : see.c + turnBy(see.c, ang) * g;
+  const d = see.done; return d ? Math.hypot(see.x - d.x, see.y - d.y) + 6 * (Math.abs(turnBy(d.h, see.h)) + (see.c === null || d.c === null ? 0 : Math.abs(turnBy(d.c, see.c)))) : 99;
+}
+function arrive(r) { me = {x: r.x, y: r.y, hx: r.x, hy: r.y}; way = held = odd = null; reckon(r.x, r.y, performance.now()); agree = 0; settled = null; seenAt = performance.now(); if (opt.follow) { view.x = r.x; view.y = r.y; view.s = Math.max(view.s, 1.5); } nearest(); dirty = miniDirty = true; }
 /* Where the character faces and the camera looks, as the minimap shows it. A view that jumps has to be seen twice. */
 let headAt = -1e9, cam = null, camNext = null;
 const turnBy = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -1512,10 +1619,9 @@ function look2(r) {
   if (old && Math.abs(turnBy(cam.a, a)) > .6 && !(camNext !== null && Math.abs(turnBy(camNext, a)) < .5)) { camNext = a; return; } const jump = !old || Math.abs(turnBy(cam.a, a)) > .6; camNext = null; cam = {a: jump ? a : cam.a + turnBy(cam.a, a) * .7, at: now};
 }
 function move(r) {
-  /* Small changes are mostly noise. */
-  const far = Math.hypot(r.x - me.x, r.y - me.y), f = far < .5 ? .35 : far < 1.2 ? .6 : .9, x = me.x + (r.x - me.x) * f, y = me.y + (r.y - me.y) * f; look2(r); settled = far < .3 && r.s >= usual * .85 && r.asked; speed = {x: r.x - me.x, y: r.y - me.y};
+  look2(r); seenAt = performance.now(); overEdge(); if (!reckon(r.x, r.y, sentAt)) return; toMe(); const {x, y} = me, still = held && Math.hypot(r.x - x, r.y - y) < .9; settled = still && r.s >= usual * .85 && r.asked ? {x: r.x, y: r.y} : null;
   if (Math.hypot(x - me.hx, y - me.hy) > 2) { if (performance.now() - headAt > 1500) heading = Math.atan2(y - me.hy, x - me.hx); me.hx = x; me.hy = y; }
-  me.x = x; me.y = y; lastSpot = {x, y, id: MAP.id, last: true}; seenAt = performance.now(); if (opt.follow && !pd) { view.x = x; view.y = y; } nearest(); auto(); dirty = miniDirty = true; if (seenAt - lastSave > 4000) { lastSave = seenAt; save('wuwa-last', {id: MAP.id, x: Math.round(x), y: Math.round(y)}); }
+  lastSpot = {x, y, id: MAP.id, last: true}; if (opt.follow && !pd) { view.x = x; view.y = y; } nearest(); auto(); dirty = miniDirty = true; if (seenAt - lastSave > 4000) { lastSave = seenAt; save('wuwa-last', {id: MAP.id, x: Math.round(x), y: Math.round(y)}); }
 }
 /* Minimap circle. x and y are shares of the picture; r is a share of its height. */
 let whole2 = false, bd = null; const shot = $('shot');
@@ -1612,7 +1718,7 @@ const ACTS = {got: () => { if (near) tick(near, true); }, skip: () => { if (near
 const act = (n, a) => MINI ? post({to: 'map', key: miniKey, act: n, a}) : ACTS[n](a);
 function tellMini() {
   if (setsDue) { setsDue = false; post({to: 'mini', key: pip.key, sets: {got: [...got], on: [...on], skips: [...skips], pins, filters, using, ignored: [...ignored], lost: lostNote, news: {...news, text: ''}}}); }
-  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, cam: cam && performance.now() - cam.at < 4000 ? cam.a : null, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt, tracking: !!stream, lateAt, dwell: nearId && [nearId, performance.now() - nearSince, performance.now() - nearSeen]});
+  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, way: wayNow(), fresh: performance.now() - seenAt < 3000, heading, cam: cam && performance.now() - cam.at < 4000 ? cam.a : null, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt, tracking: !!stream, lateAt, dwell: nearId && [nearId, performance.now() - nearSince, performance.now() - nearSeen]});
 }
 if (link && !MINI) link.onmessage = e => {
   const m = e.data; if (!m || m.to !== 'map') return; const mine = pip && pip.remote && pip.key === m.key;
@@ -1663,9 +1769,9 @@ async function takeNews() {
       if (!MAP || MAP.id !== m.id) {
         if (!REG.some(q => q.id === m.id)) { await icons(); await fetchNote('data/regions.js'); } const d = REG.find(q => q.id === m.id); if (!d) continue;
         if (d.flat && !Object.keys(picNames).length) await learnNames(); if (!sets[d.id]) sets[d.id] = await made(d);
-        MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); byId = new Map(markers.map(q => [q.id, q])); tiles.clear(); shapes(d);
+        MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); byId = new Map(markers.map(q => [q.id, q])); tiles.clear(); shapes(d); see = null;
       }
-      me = m.me; heading = m.heading; cam = m.cam === null ? null : {a: m.cam, at: performance.now()}; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; lateAt = m.lateAt; $('track').textContent = m.tracking ? 'Stop tracking' : 'Start tracking'; if (menuOn()) shade.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); nearId = m.dwell && m.dwell[0]; if (nearId) { nearSince = performance.now() - m.dwell[1]; nearSeen = performance.now() - m.dwell[2]; } drawMini(); if (tagNote === null) loadSubs(); if (wantSub && Date.now() - wantSub.at > 15e3) wantSub = null; if (wantSub && wantSub.id === MAP.id) { const w = wantSub; wantSub = null; await loadSubs(); if (w.sub) goSub(w.sub); else fitAll(); miniAt = {x: view.x, y: view.y, id: MAP.id}; miniS = view.s; drawMini(); }
+      me = m.me; way = m.way && {...m.way, t: m.way.t - performance.timeOrigin}; heading = m.heading; cam = m.cam === null ? null : {a: m.cam, at: performance.now()}; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; lateAt = m.lateAt; $('track').textContent = m.tracking ? 'Stop tracking' : 'Start tracking'; if (menuOn()) shade.querySelectorAll('[data-opt]').forEach(b => b.setAttribute('aria-pressed', !!opt[b.dataset.opt])); nearId = m.dwell && m.dwell[0]; if (nearId) { nearSince = performance.now() - m.dwell[1]; nearSeen = performance.now() - m.dwell[2]; } miniDirty = true; if (tagNote === null) loadSubs(); if (wantSub && Date.now() - wantSub.at > 15e3) wantSub = null; if (wantSub && wantSub.id === MAP.id) { const w = wantSub; wantSub = null; await loadSubs(); if (w.sub) goSub(w.sub); else fitAll(); miniAt = {x: view.x, y: view.y, id: MAP.id}; miniS = view.s; drawMini(); }
     }
   } catch (e) { pip.s.textContent = 'The miniplayer could not open this map: ' + e.message; } miniBusy = false;
 }
@@ -1677,21 +1783,26 @@ $('mini').onclick = async () => {
 };
 function miniInto(w) {
   const d = w.document, st = d.createElement('style');
-  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}#card,#sift{position:fixed;z-index:2;display:block;background:#111824;border:1px solid #2a3546;border-radius:6px}#card[hidden],#sift[hidden]{display:none}#card{left:6px;right:6px;bottom:6px;padding:8px}#card div,#sift div{padding:0;background:none}#card .top,#sift .top{flex-wrap:nowrap;align-items:flex-start;margin-bottom:7px}#card .top span,#sift .top span{flex:1;font-weight:600;white-space:normal}#card .photo{position:relative;height:min(56vw,calc(100vh - 100px));margin-bottom:7px;background:#05080d;border-radius:4px;overflow:hidden;justify-content:center}#card .photo.none{height:auto;background:none;justify-content:flex-start}#card p{margin:0;color:#93a0b3}#card .photo:not(.none) p{position:absolute}#card img{width:100%;height:100%;object-fit:contain}#card .photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}.main{background:#e3bd6c;border-color:#e3bd6c;color:#141a24;font-weight:600}#card .main,#card .wide{width:100%}#card .more{margin-top:5px;gap:5px}#card .more button{flex:1}#sift{inset:6px;padding:8px 0 8px 8px;flex-direction:column}#sift:not([hidden]){display:flex}#sift .top{padding-right:8px;width:100%;box-sizing:border-box}#sift .all{flex:1;min-height:0;width:100%;overflow:auto;display:block;scrollbar-width:thin;scrollbar-color:#2a3546 transparent}#sift .sets{margin-bottom:4px}#sift button[aria-pressed=true]{border-color:#e3bd6c}#sift .head{margin:9px 8px 4px 0;color:#93a0b3}#sift .head b{font-weight:600}#sift .head .fold{flex:1;display:flex;align-items:center;gap:7px;text-align:left;padding:5px 8px;color:#e8ecf2}#sift .fold i{font-style:normal;color:#93a0b3;width:10px}#sift .fold em{margin-left:auto}#sift .head button{padding:1px 8px}#sift .row{flex-wrap:nowrap;margin:0 8px 3px 0}#sift .t{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px}#sift .t:not([aria-pressed=true]){opacity:.5}#sift .t canvas{flex:none;width:22px;height:22px;cursor:pointer}#sift .t span{flex:1}#sift em{font-style:normal;color:#93a0b3;font-size:12px}canvas.drag{cursor:grabbing}#toast{position:fixed;left:44px;right:44px;top:6px;z-index:9;margin:0;padding:6px 10px;border:1px solid #2a3546;border-radius:5px;background:#111824f2;text-align:center;pointer-events:none}#toast[hidden]{display:none}#toast.ok{color:#6fd3a0}#toast.bad{color:#f08a7c}#menu{display:block;padding:0;background:none}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
-  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button'), fi = d.createElement('button'), mn = d.createElement('button'), toast = d.createElement('p'), card = d.createElement('div'), sift = d.createElement('div');
+  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}#card,#sift{position:fixed;z-index:2;display:block;background:#111824;border:1px solid #2a3546;border-radius:6px}#card[hidden],#sift[hidden]{display:none}#card{left:6px;right:6px;bottom:6px;padding:8px}#card div,#sift div{padding:0;background:none}#card .top,#sift .top{flex-wrap:nowrap;align-items:flex-start;margin-bottom:7px}#card .top span,#sift .top span{flex:1;font-weight:600;white-space:normal}#card .photo{position:relative;height:min(56vw,calc(100vh - 100px));margin-bottom:7px;background:#05080d;border-radius:4px;overflow:hidden;justify-content:center}#card .photo.none{height:auto;background:none;justify-content:flex-start}#card p{margin:0;color:#93a0b3}#card .photo:not(.none) p{position:absolute}#card img{width:100%;height:100%;object-fit:contain}#card .photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}.main{background:#e3bd6c;border-color:#e3bd6c;color:#141a24;font-weight:600}#card .main,#card .wide{width:100%}#card .more{margin-top:5px;gap:5px}#card .more button{flex:1}#sift{inset:6px;padding:8px 0 8px 8px;flex-direction:column}#sift:not([hidden]){display:flex}#sift .top{padding-right:8px;width:100%;box-sizing:border-box}#sift .all{flex:1;min-height:0;width:100%;overflow:auto;display:block;scrollbar-width:thin;scrollbar-color:#2a3546 transparent}#sift .sets{margin-bottom:4px}#sift button[aria-pressed=true]{border-color:#e3bd6c}#sift .head{margin:9px 8px 4px 0;color:#93a0b3}#sift .head b{font-weight:600}#sift .head .fold{flex:1;display:flex;align-items:center;gap:7px;text-align:left;padding:5px 8px;color:#e8ecf2}#sift .fold i{font-style:normal;color:#93a0b3;width:10px}#sift .fold em{margin-left:auto}#sift .head button{padding:1px 8px}#sift .row{flex-wrap:nowrap;margin:0 8px 3px 0}#sift .t{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px}#sift .t:not([aria-pressed=true]){opacity:.5}#sift .t canvas{flex:none;width:22px;height:22px;cursor:pointer}#sift .t span{flex:1}#sift em{font-style:normal;color:#93a0b3;font-size:12px}canvas.drag{cursor:grabbing}#toast{position:fixed;left:44px;right:44px;top:6px;z-index:9;margin:0;padding:6px 10px;border:1px solid #2a3546;border-radius:5px;background:#111824f2;text-align:center;pointer-events:none}#toast[hidden]{display:none}#toast.ok{color:#6fd3a0}#toast.bad{color:#f08a7c}#menu{display:block;padding:0;background:none}#back{position:fixed;left:6px;top:38px;border-color:#e3bd6c}#mp{position:fixed;left:6px;top:6px;max-width:calc(100vw - 54px);display:flex;gap:6px;background:#111824e6}#mp[hidden]{display:none}#mp b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#sift .nat{margin:9px 8px 4px 8px;color:#93a0b3;font-size:12px;font-weight:600}#sift .go{display:block;width:calc(100% - 8px);text-align:left;margin-bottom:3px;padding:6px 9px}';
+  d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button'), fi = d.createElement('button'), mp = d.createElement('button'), mn = d.createElement('button'), toast = d.createElement('p'), card = d.createElement('div'), sift = d.createElement('div');
   k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, fi, mn, o, i); mn.textContent = MINI ? '\u2630' : 'Open map'; mn.title = MINI ? 'Everything the map has: maps, search, areas, pins, progress, settings' : 'Bring the map to the front'; mn.setAttribute('aria-label', mn.title); mn.onclick = () => { sift.hidden = true; menu(true); };
   toast.id = 'toast'; toast.hidden = true; let toastTimer = 0; w.toast = (t, c) => { toast.textContent = t; toast.className = c || ''; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 3200); };
-  card.id = 'card'; sift.id = 'sift'; card.hidden = sift.hidden = true; fi.textContent = 'Filter'; fi.onclick = () => { cardOff(); sift.hidden = false; w.sift(); }; bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, bk, card, sift, toast); if (MINI) c.oncontextmenu = e => { e.preventDefault(); if (!MAP) return; const p = miniAt || me || view, q = miniAt || me ? miniS : view.s; cardOff(); editPin({id: Date.now(), name: 'My pin', note: '', color: PIN, r: MAP.id, x: p.x + (e.offsetX - c.clientWidth / 2) / q, y: p.y + (e.offsetY - c.clientHeight / 2) / q}, true); };
+  card.id = 'card'; sift.id = 'sift'; card.hidden = sift.hidden = true; fi.textContent = 'Filter'; fi.onclick = () => { cardOff(); picking = false; sift.hidden = false; w.sift(); }; mp.id = 'mp'; mp.title = 'Change the map'; mp.setAttribute('aria-label', mp.title); mp.append(d.createElement('b'), '\u25be'); mp.onclick = () => { const shut = picking && !sift.hidden; cardOff(); picking = !shut; sift.hidden = shut; if (shut) sift.replaceChildren(); else w.sift(); }; bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, mp, bk, card, sift, toast); if (MINI) c.oncontextmenu = e => { e.preventDefault(); if (!MAP) return; const p = miniAt || me || view, q = miniAt || me ? miniS : view.s; cardOff(); editPin({id: Date.now(), name: 'My pin', note: '', color: PIN, r: MAP.id, x: p.x + (e.offsetX - c.clientWidth / 2) / q, y: p.y + (e.offsetY - c.clientHeight / 2) / q}, true); };
   /* A click on a marker shows its photo, and only the button marks it. */
   const top = (t, off) => { const q = el('div', undefined, null, 'top'), n = el('span', t), x = el('button', '\u00d7', off); x.setAttribute('aria-label', 'Close'); q.append(n, x); return [q, n]; };
   const cardOff = () => { card.hidden = true; card.replaceChildren(); w.cd = null; }, cardOn = m => {
     const [q, n] = top('', cardOff), can = TICK[m.type.group] || m.type.group === 'quests', g = el('button', '', () => { act('tick', m.id); cardOff(); }); sift.hidden = true;
     card.replaceChildren(q, photoBox(m, MINI ? src => { $('big').firstChild.src = src; $('big').showModal(); } : undefined)); if (can) card.append(g); const more = el('div', undefined, null, 'more'), f = m.fl && floorFor(m.fl), skip = el('button', '', () => { act(skips.has(m.id) ? 'unskip' : 'leave', m.id); cardOff(); }); if (f && (!level || level.floor !== f.floor)) more.append(el('button', 'Show this floor', () => { act('floor', f.floor.key); cardOff(); })); if (TICK[m.type.group]) more.append(skip); if (more.childNodes.length) card.append(more); card.hidden = false; w.cd = {m, map: MAP.id, show() { const t = m.type.name + (me ? ', ' + far(m) + deep(m) : ''), have = got.has(m.id); if (n.textContent !== t) n.textContent = t; g.textContent = have ? 'Mark as not collected' : 'Mark as collected'; g.className = have ? 'wide' : 'main'; skip.hidden = have; skip.textContent = skips.has(m.id) ? 'Guide me to this again' : 'Skip in the guide'; }}; w.cd.show();
   };
-  let unfolded = load('wuwa-miniopen', []); w.off = cardOff;
+  let picking = false, unfolded = load('wuwa-miniopen', []); w.off = cardOff;
+  const mapList = () => {
+    const at = sift.lastChild && sift.dataset.maps ? sift.lastChild.scrollTop : -1, shut = () => { sift.hidden = true; sift.replaceChildren(); }, all = el('div', undefined, null, 'all'), [q] = top('Change the map', shut); let last = '', here = null; sift.dataset.maps = 1;
+    for (const r of inOrder(REG)) { if (nation(r) !== last) all.append(el('div', last = nation(r), null, 'nat')); const now = r.id === MAP.id, b = el('button', called(r), () => { shut(); if (!now) act('go', r.id); }, 'go'); b.setAttribute('aria-pressed', now); if (now) here = b; all.append(b); }
+    sift.replaceChildren(q, all); if (at >= 0) all.scrollTop = at; else if (here) { here.scrollIntoView({block: 'center'}); here.focus(); }
+  };
   w.sift = () => {
-    if (sift.hidden || !MAP) return; const at = sift.lastChild ? sift.lastChild.scrollTop : 0, all = el('div', undefined, null, 'all'), sets = el('div', undefined, null, 'sets'), [q] = top('Show on the map', () => { sift.hidden = true; sift.replaceChildren(); });
-    const press = (e, yes) => { e.setAttribute('aria-pressed', yes); return e; };
+    if (sift.hidden || !MAP) return; if (picking) return mapList(); const at = sift.lastChild ? sift.lastChild.scrollTop : 0, all = el('div', undefined, null, 'all'), sets = el('div', undefined, null, 'sets'), [q] = top('Show on the map', () => { sift.hidden = true; sift.replaceChildren(); });
+    delete sift.dataset.maps; const press = (e, yes) => { e.setAttribute('aria-pressed', yes); return e; };
     for (const [l, own] of [[READY, false], [filters, true]]) for (const f of l) sets.append(press(el('button', f.name, () => act('use', {name: f.name, own})), !!using && using.name === f.name && !!using.own === own)); all.append(sets);
     for (const [g, name] of GROUPS) {
       const l = types.filter(t => t.group === g); if (!l.length) continue; const h = el('div', undefined, null, 'head'), names = l.map(t => t.name), open = unfolded.includes(g), fold = el('button', undefined, () => { unfolded = open ? unfolded.filter(q => q !== g) : [...unfolded, g]; save('wuwa-miniopen', unfolded); w.sift(); }, 'fold'); fold.setAttribute('aria-expanded', open); fold.append(el('i', open ? '\u25be' : '\u25b8'), el('b', name), el('em', l.filter(t => on.has(t.name)).length + '/' + l.length)); h.append(fold, el('button', 'All', () => act('show', {names, yes: true})), el('button', 'None', () => act('show', {names, yes: false}))); all.append(h); if (!open) continue;
@@ -1699,8 +1810,8 @@ function miniInto(w) {
     }
     sift.replaceChildren(q, all); all.scrollTop = at;
   };
-  const spin = () => { if (pip !== w || w.closed) return; if (nearId) drawMini(); w.requestAnimationFrame(spin); }; w.requestAnimationFrame(spin);
-  const bareMini = yes => { b.hidden = yes; ey.innerHTML = eye(!yes); ey.title = yes ? 'Show controls' : 'Hide controls'; ey.setAttribute('aria-label', ey.title); }; bareMini(!!load('wuwa-minibare', false));
+  const spin = at => { if (pip !== w || w.closed) return; const real = performance.now(), now = MINI && at || real, on = glide(now) * miniS > .04; spunAt = real; if (miniDirty || nearId || on && now - miniAtT > 10.5) { miniAtT = now; drawMini(); } w.requestAnimationFrame(spin); }; w.requestAnimationFrame(spin);
+  const bareMini = yes => { b.hidden = mp.hidden = yes; ey.innerHTML = eye(!yes); ey.title = yes ? 'Show controls' : 'Hide controls'; ey.setAttribute('aria-label', ey.title); }; bareMini(!!load('wuwa-minibare', false));
   ey.onclick = () => { bareMini(!b.hidden); save('wuwa-minibare', b.hidden); drawMini(); }; sk.onclick = () => act('skip'); un.onclick = () => act('undo'); fb.onclick = () => { const l = miniCaves(), f = l.flatMap(a => a.floors.map(floor => ({area: a, floor}))), n = level ? f.findIndex(q => q.floor === level.floor) + 1 : 0; act('floor', f[n] ? f[n].floor.key : null); drawMini(); };
   /* Without a position it shows what the map shows, until it is moved or zoomed itself. */
   const own = () => { if (!miniAt && MAP) { if (!me) miniS = Math.max(.02, Math.min(8, view.s)); const p = me || view; miniAt = {x: p.x, y: p.y, id: MAP.id}; } };
@@ -1718,20 +1829,22 @@ function miniInto(w) {
   c.onpointerup = c.onpointercancel = e => { if (grab && e.pointerId === grab.id) { grab = null; c.classList.remove('drag'); } };
   o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => act('got'); c.onwheel = e => { e.preventDefault(); if (e.deltaY) z(e.deltaY < 0 ? 1.15 : 1 / 1.15, e); };
   c.onclick = e => { if (slid) { slid = false; return; } const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m) { cardOn(q.m); tapped(q.m, e); } else { cardOff(); if (MINI && q && q.pin) showPop({pin: q.pin}); else if (MINI) close(); } }; twice(w, cardOff);
-  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; w.bk = bk; w.ey = ey; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
+  w.c = c; w.s = s; w.k = k; w.sk = sk; w.un = un; w.fb = fb; w.bk = bk; w.mp = mp.firstChild; w.ey = ey; pip = w; w.addEventListener('resize', drawMini); if (!MINI) w.addEventListener('pagehide', miniGone); drawMini();
 };
 /* The caves the miniplayer can switch to: the open one, and those below you. */
 function miniCaves() { const p = me || view, l = below(p.x, p.y, me ? 40 : 60); if (level && !l.includes(level.area)) l.unshift(level.area); return l; }
 function drawMini() {
-  if (pip && pip.closed) miniGone(); if (!pip || !MAP) return; miniDirty = false; if (!MINI && me && document.hidden) leaveCheck(me.x, me.y, 60); if (pip.remote) return tellMini(); if (miniAt && miniAt.id !== MAP.id) { miniAt = null; miniS = load('wuwa-minizoom', 1.6); } pip.bk.hidden = !miniAt; pip.bk.textContent = me ? 'Back to me' : 'Back'; const cl = miniCaves(); pip.fb.hidden = !cl.length; pip.fb.textContent = level ? level.floor.name : 'Surface'; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, miniAt ? {x: miniAt.x, y: miniAt.y, s: miniS} : me ? {x: me.x, y: me.y, s: miniS} : {...view}, true);
+  if (pip && pip.closed) miniGone(); if (!pip || !MAP) return; miniDirty = false; if (!MINI && me && document.hidden) leaveCheck(me.x, me.y, 60); if (pip.remote) return tellMini(); if (miniAt && miniAt.id !== MAP.id) { miniAt = null; miniS = load('wuwa-minizoom', 1.6); } pip.bk.hidden = !miniAt; pip.bk.textContent = me ? 'Back to me' : 'Back'; const cl = miniCaves(); pip.fb.hidden = !cl.length; pip.fb.textContent = level ? level.floor.name : 'Surface'; const [w, h] = fit(pip.c, pip); pip.hits = paint(pip.c.getContext('2d'), w, h, miniAt ? {x: miniAt.x, y: miniAt.y, s: miniS} : me ? {x: (see || me).x, y: (see || me).y, s: miniS} : {...view}, true); if (see) see.miniDone = see.done = {...see};
+  if (pip.mp.textContent !== called(MAP)) pip.mp.textContent = called(MAP);
   if (pip.cd) { if (pip.cd.map === MAP.id) pip.cd.show(); else pip.off(); } if (pip.seen !== MAP.id) { pip.seen = MAP.id; pip.sift(); }
   pip.k.disabled = pip.sk.disabled = !near; pip.un.disabled = !past.length;
-  pip.s.textContent = near ? near.type.name + ', ' + far(near) + deep(near) : me ? 'Nothing left nearby' : 'Waiting for your position';
+  pip.s.textContent = near && me ? near.type.name + ', ' + far(near) + deep(near) : me ? 'Nothing left nearby' : 'Waiting for your position';
 }
 
 /* A worker clock keeps going while the game is in front. */
-const beat = () => { if (MINI) { if (miniDirty) drawMini(); return; } if (pip && pip.remote && Date.now() - pip.at > 100000) miniGone(); drawShot(); send(); if (miniDirty || pip && pip.closed) drawMini(); };
-try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),30)'], {type: 'text/javascript'}))); k.onmessage = beat; } catch (e) { setInterval(beat, 30); }
+let spunAt = 0, miniAtT = 0;
+const beat = () => { const slow = performance.now() - spunAt > 120; if (MINI) { if (miniDirty && slow) drawMini(); return; } if (pip && pip.remote && Date.now() - pip.at > 100000) miniGone(); drawShot(); send(); if (miniDirty && (slow || !pip || pip.remote) || pip && pip.closed) drawMini(); };
+try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),15)'], {type: 'text/javascript'}))); k.onmessage = beat; } catch (e) { setInterval(beat, 15); }
 
 /* WuWa Map (the program) downloads maps while this page is open and leaves notes here about how far it is. */
 let news = {}, newsAt = 0;
