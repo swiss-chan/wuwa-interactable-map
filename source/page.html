@@ -126,6 +126,7 @@ onmessage = async e => {
     if (q.do === 'map') { sharp.clear(); for (const l of [seen, asked]) for (const k of l.keys()) if (k.startsWith(q.id + '/') || k.startsWith(q.id + '@')) l.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; const pics = {}; for (const k in q.pics) pics[k] = pack(q.pics[k]); maps[q.id] = {...q, pics, blocks: new Set(q.blocks)}; return; }
     if (q.do === 'caves') { const m = maps[q.id]; if (!m) return; sharp.clear(); m.caves = q.caves; for (const k of asked.keys()) if (k.startsWith(q.id + '/cave:')) asked.delete(k); for (const k of seen.keys()) if (k.startsWith(q.id + '@')) seen.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; return; }
     if (q.do === 'block') { const a = asked.get(q.id + '/' + q.b); if (a) a.ok(q.pics); return; }
+    if (q.do === 'tidy') { seen.clear(); sharp.clear(); drawn.clear(); return; }
     if (q.do === 'prep') { await overview(maps[q.id]); postMessage({done: 'prep', id: q.id}); return; }
     const t0 = performance.now(); let r;
     if (q.do === 'find') r = await find(q); else if (q.do === 'near') r = await around(q); else r = await track(q);
@@ -158,7 +159,7 @@ async function caveTile(m, z, x, y) {
   const pics = await block(m.base, 'cave:' + m.floor.area), c = new OffscreenCanvas(256, 256).getContext('2d', {willReadFrequently: true}), p = c.createImageData(256, 256); for (let i = 0, j = 0; i < p.data.length; i += 4) { if (under) { p.data[i] = under[j++]; p.data[i + 1] = under[j++]; p.data[i + 2] = under[j++]; } p.data[i + 3] = 255; } c.putImageData(p, 0, 0); c.imageSmoothingQuality = 'medium';
   for (const t of over) if (pics[t.name]) c.drawImage(await picture(pics[t.name]), (t.x - X) / w * 256, (t.y - Y) / w * 256, 850 / w * 256, 850 / w * 256);
   const d = c.getImageData(0, 0, 256, 256).data, v = new Uint8Array(256 * 256 * 3); for (let i = 0, j = 0; i < d.length; i += 4) { v[j++] = d[i]; v[j++] = d[i + 1]; v[j++] = d[i + 2]; }
-  seen.set(k, v); if (seen.size > 260) seen.delete(seen.keys().next().value); return v;
+  seen.set(k, v); if (seen.size > 130) seen.delete(seen.keys().next().value); return v;
 }
 async function tile(m, z, x, y) {
   if (m.base) return caveTile(m, z, x, y);
@@ -168,7 +169,7 @@ async function tile(m, z, x, y) {
     const e = z - m.coarse, n = 1 << e, b = (x >> e) + '-' + (y >> e); if (m.blocks.has(b)) {
       const big = Object.values(await block(m, b))[0]; if (big) { const w = 1024 / n, i = await createImageBitmap(big, (x & n - 1) * w, (y & n - 1) * w, w, w, {resizeWidth: 256, resizeHeight: 256, resizeQuality: 'medium'}), c = new OffscreenCanvas(256, 256).getContext('2d', {willReadFrequently: true}); c.drawImage(i, 0, 0); i.close(); const d = c.getImageData(0, 0, 256, 256).data; v = new Uint8Array(256 * 256 * 3); for (let i = 0, j = 0; i < d.length; i += 4) { v[j++] = d[i]; v[j++] = d[i + 1]; v[j++] = d[i + 2]; } }
     }
-    seen.set(k, v); if (seen.size > 260) seen.delete(seen.keys().next().value); return v;
+    seen.set(k, v); if (seen.size > 130) seen.delete(seen.keys().next().value); return v;
   }
   if (!s && z === m.fine && m.blocks.has((x >> 2) + '-' + (y >> 2))) s = (await block(m, (x >> 2) + '-' + (y >> 2)))[z + '/' + x + '/' + y];
   if (s) {
@@ -176,7 +177,7 @@ async function tile(m, z, x, y) {
     c.drawImage(b, 0, 0, 256, 256); const d = c.getImageData(0, 0, 256, 256).data; v = new Uint8Array(256 * 256 * 3);
     for (let i = 0, j = 0; i < d.length; i += 4) { v[j++] = d[i]; v[j++] = d[i + 1]; v[j++] = d[i + 2]; }
   }
-  seen.set(k, v); if (seen.size > 260) seen.delete(seen.keys().next().value); return v;
+  seen.set(k, v); if (seen.size > 130) seen.delete(seen.keys().next().value); return v;
 }
 /* The minimap is see-through, so the scene behind tints it. Taking away the average of the surroundings leaves only the detail drawn on the map. */
 const AREA = 12, FLOOR = .6, WIDTHS = [12], TRY = 60;
@@ -228,7 +229,7 @@ function plain(pic) {
   for (let i = 0; i < N; i++) lum[i] = pic[i * 4] * .3 + pic[i * 4 + 1] * .6 + pic[i * 4 + 2] * .1;
   const hist = new Uint16Array(256), med = l => { hist.fill(0); for (const v of l) hist[v]++; let n = l.length >> 1, i = 0; while (i < 255 && n >= hist[i]) n -= hist[i++]; return l.length ? i : 0; }, G = 16, C = OUT / G;
   for (let gy = 0; gy < C; gy++) for (let gx = 0; gx < C; gx++) {
-    const l = [[], [], []]; for (let y = Math.max(0, gy * G - 16); y < Math.min(OUT, gy * G + 32); y += 2) for (let x = Math.max(0, gx * G - 16); x < Math.min(OUT, gx * G + 32); x += 2) if (Math.hypot(x - 63.5, y - 63.5) < 58) for (let c = 0; c < 3; c++) l[c].push(pic[(y * OUT + x) * 4 + c]);
+    const l = [[], [], []]; for (let y = Math.max(0, gy * G - 16); y < Math.min(OUT, gy * G + 32); y += 3) for (let x = Math.max(0, gx * G - 16); x < Math.min(OUT, gx * G + 32); x += 3) if (Math.hypot(x - 63.5, y - 63.5) < 58) for (let c = 0; c < 3; c++) l[c].push(pic[(y * OUT + x) * 4 + c]);
     const m = l.map(med), dv = l.map((a, c) => Math.max(5, med(a.map(v => Math.abs(v - m[c]))) * 1.48) * 3.2);
     for (let y = gy * G; y < gy * G + G; y++) for (let x = gx * G; x < gx * G + G; x++) { const i = (y * OUT + x) * 4; if (Math.abs(pic[i] - m[0]) > dv[0] || Math.abs(pic[i + 1] - m[1]) > dv[1] || Math.abs(pic[i + 2] - m[2]) > dv[2]) odd[y * OUT + x] = 1; }
   }
@@ -355,19 +356,19 @@ async function under(m, x, y, dia) {
 /* Where the camera looks: a see-through cone, a quarter circle wide, that starts at the tip of the arrow. What the map does not explain is brighter inside it. */
 function camera(pic, art, h) {
   const tx = h.x + 15 * h.k * Math.cos(h.a), ty = h.y + 15 * h.k * Math.sin(h.a), A = [], L = [], B = [], N = 180;
-  for (let y = 0; y < OUT; y++) for (let x = y & 1; x < OUT; x += 2) {
+  for (let y = 0; y < OUT; y++) for (let x = (y & 1) + (y & 2); x < OUT; x += 4) {
     const o = (y * OUT + x) * 3, r = art[o], g = art[o + 1], b = art[o + 2]; if (r + g + b < 3 || Math.hypot(x - 63.5, y - 63.5) > 55 || Math.hypot(x - tx, y - ty) < 7 || Math.hypot(x - h.x, y - h.y) < 17) continue;
     const i = (y * OUT + x) * 4; A.push(r, g, b); L.push(pic[i] * .3 + pic[i + 1] * .6 + pic[i + 2] * .1); let q = Math.atan2(y - ty, x - tx) * 90 / Math.PI; if (q < 0) q += N; B.push(Math.min(N - 1, q | 0));
   }
-  const n = L.length; if (n < 1500) return null; const w = new Float32Array(n).fill(1), e = new Float32Array(n);
-  for (let turn = 0; turn < 6; turn++) {
+  const n = L.length; if (n < 750) return null; const w = new Float32Array(n).fill(1), e = new Float32Array(n);
+  for (let turn = 0; turn < 5; turn++) {
     const M = [0, 1, 2, 3].map(() => new Float64Array(5)); for (let i = 0; i < n; i++) { const p = [A[i * 3], A[i * 3 + 1], A[i * 3 + 2], 1, L[i]]; for (let a = 0; a < 4; a++) { const c = w[i] * p[a]; for (let b = 0; b < 5; b++) M[a][b] += c * p[b]; } }
     for (let a = 0; a < 4; a++) { M[a][a] += 1e-3; for (let b = 0; b < 4; b++) if (b !== a) { const f = M[b][a] / M[a][a]; for (let c = a; c < 5; c++) M[b][c] -= f * M[a][c]; } }
     const [r, g, b, c] = [0, 1, 2, 3].map(a => M[a][4] / M[a][a]); for (let i = 0; i < n; i++) e[i] = L[i] - r * A[i * 3] - g * A[i * 3 + 1] - b * A[i * 3 + 2] - c;
-    if (turn === 5) break; const m = Float32Array.from(e).sort()[n >> 1], sd = Float32Array.from(e, v => Math.abs(v - m)).sort()[n >> 1] * 1.48 + .5; for (let i = 0; i < n; i++) w[i] = 1 / (1 + ((e[i] - m) / (1.5 * sd)) ** 2);
+    if (turn === 4) break; const m = Float32Array.from(e).sort()[n >> 1], sd = Float32Array.from(e, v => Math.abs(v - m)).sort()[n >> 1] * 1.48 + .5; for (let i = 0; i < n; i++) w[i] = 1 / (1 + ((e[i] - m) / (1.5 * sd)) ** 2);
   }
   const bins = Array.from({length: N}, () => []); for (let i = 0; i < n; i++) bins[B[i]].push(e[i]);
-  const P = new Float64Array(N), W = new Float64Array(N); let sw = 0, sp = 0, spp = 0; bins.forEach((l, i) => { if (l.length < 3) return; l.sort((a, b) => a - b); P[i] = l[l.length >> 1]; W[i] = Math.min(l.length, 30); sw += W[i]; sp += W[i] * P[i]; spp += W[i] * P[i] * P[i]; });
+  const P = new Float64Array(N), W = new Float64Array(N); let sw = 0, sp = 0, spp = 0; bins.forEach((l, i) => { if (l.length < 2) return; l.sort((a, b) => a - b); P[i] = l[l.length >> 1]; W[i] = Math.min(l.length * 2, 30); sw += W[i]; sp += W[i] * P[i]; spp += W[i] * P[i] * P[i]; });
   const all = spp - sp * sp / sw; let top = null, was = [];
   for (let c = 0; c < N; c++) { let a = 0, p = 0; for (let u = -22; u <= 22; u++) { const i = (c + u + N) % N; a += W[i]; p += W[i] * P[i]; } const o = sw - a, s = a < 60 || o < 60 ? 0 : (p * p / a + (sp - p) * (sp - p) / o - sp * sp / sw) / all, d = p / a - (sp - p) / o; was.push(d > 0 ? s : 0); if (d > 0 && (!top || s > top.s)) top = {s, c, d}; }
   if (!top) return null; let v = 0, u = 0; for (let q = -4; q <= 4; q++) { const k = Math.max(0, was[(top.c + q + N) % N] - top.s * .9); v += k; u += k * q; } return {a: (top.c + .5 + u / v) * Math.PI / 90, s: top.s, d: top.d};
@@ -397,6 +398,7 @@ async function shrink(m) {
 }
 /* Looks over a whole region: a quick pass in grey, then a careful look at the best spots. */
 async function find(q) {
+  if (q.only) return inCaves(q);
   const m = maps[q.id], z = m.coarse, k = mpp(m, z), H = 128 << z, {views, full} = await overview(m); await rest(q);
   const hk = k * 2, sample = (dia, count) => views.map(({g, area}) => {
     const p = points(q.pic, dia, hk, count, area), N = p.n, t = new Float32Array(N), off = new Int32Array(N); let mean = 0, en = 0;
@@ -434,7 +436,7 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 32;
+const APP = 33;
 /* In the miniplayer the controls of the map live in a menu of their own (shade), apart from its own looks. */
 let shade = null; const $ = id => shade && shade.getElementById(id) || document.getElementById(id), hitOf = e => e.composedPath()[0];
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
@@ -899,10 +901,10 @@ function label(c, s, x, y, z = 12) { c.font = '600 ' + z + 'px "Segoe UI",sans-s
 
 const map = $('map'), mctx = map.getContext('2d'); let hits = [];
 function fit(c, win) { const d = win.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); } c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); return [w, h]; }
-/* Draws when something changed, and on every picture of the screen while you move (at most about 80 a second). */
+/* Draws when something changed, and on every picture of the screen while you move (at most 60 a second). With the miniplayer open, or while the game is in front, the big map is drawn less often. */
 let drawnAt = 0;
 function frame(at) {
-  const now = at || performance.now(), on = glide(now) * view.s > .04; if (nearId || on && now - drawnAt > 10.5) dirty = true;
+  const now = at || performance.now(), gap = now - drawnAt, on = glide(now) * view.s > .1; if ((nearId || on) && gap > (pip ? 95 : document.hasFocus() ? 14 : 30)) dirty = true;
   if (dirty && MAP) { dirty = false; drawnAt = now; if (see) { see.done = {...see}; if (opt.follow && !pd) { view.x = see.x; view.y = see.y; } } const [w, h] = fit(map, window); floorBox(); hits = paint(mctx, w, h, view, false); if (popped) place(); }
   requestAnimationFrame(frame);
 }
@@ -1458,12 +1460,12 @@ const placeName = () => { const q = deck && floorFor(deck); return called(MAP) +
 /* Gets every region ready in the background, so the first search is quick. */
 let ready = new Set(), prepping = false;
 function prepare() {
-  if (prepping || !MAP) return; const d = [MAP, ...REG].find(r => !ready.has(r.id)); if (!d) return;
+  if (prepping || !MAP) return; const d = [MAP, ...REG].find(r => !ready.has(r.id)); if (!d) return scanner.postMessage({do: 'tidy'});
   prepping = true; ready.add(d.id); feed(d.id).then(() => scanner.postMessage({do: 'prep', id: d.id})).catch(() => { prepping = false; });
 }
 $('track').onclick = async () => {
   if (stream) return stopTrack();
-  let s; try { s = await navigator.mediaDevices.getDisplayMedia({video: {displaySurface: 'window', frameRate: 30}, audio: false}); }
+  let s; try { s = await navigator.mediaDevices.getDisplayMedia({video: {displaySurface: 'window', frameRate: 20}, audio: false}); }
   catch (e) { return say(e.name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'Sharing failed: ' + e.message, 'bad'); }
   stream = s; video.srcObject = s; $('track').textContent = 'Stop tracking'; miniDirty = true; s.getVideoTracks()[0].onended = () => { if (stream === s) stopTrack(); };
   try { await video.play(); } catch (e) { stopTrack(); return say('The shared picture did not start.', 'bad'); }
@@ -1479,9 +1481,12 @@ function begin() {
   say('Looking for your minimap\u2026');
 }
 function stopTrack() { played(); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; mode = 'off'; turn++; busy = false; $('track').textContent = 'Start tracking'; if ($('boxdlg').open) $('boxdlg').close(); const n = run.n; say('Tracking stopped.' + (n ? ' ' + n + ' collected' + (run.ms > 6e4 ? ' in ' + long(run.ms) : '') + ' this time.' : ''), n ? 'ok' : ''); miniDirty = true; }
-function look() { soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + called(MAP) + ' map\u2026'); }
+function look() { doubt = null; soon = []; mode = 'find'; tries = 0; maybe = null; round(); turn++; busy = false; say('Looking for you on the ' + called(MAP) + ' map\u2026'); }
 /* The regions you were in lately are searched first. */
-function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; if (chosen && performance.now() > chosen.until) chosen = null; if (chosen) order = [chosen.id]; }
+function round() { const ids = REG.map(r => r.id), late = load('wuwa-recent', []); order = [...new Set([MAP.id, ...late, ...ids])].filter(i => ids.includes(i)); pool = []; if (chosen && performance.now() > chosen.until) chosen = null; if (chosen) order = [chosen.id];
+  /* The open map comes back after every four others, with a new picture, and its caves have a turn of their own. */
+  const own = order[0], rest = order.slice(1); order = [own, own + CAVES]; rest.forEach((id, i) => { order.push(id); if (i % 4 === 3 && i < rest.length - 1) order.push(own); }); }
+const CAVES = '@caves';
 /* A map picked by hand stays open: for a while you are looked for on no other one. */
 let chosen = null; const STAY = 60000;
 /* Where the game draws its minimap. Sizes follow a 1920 by 1080 screen. */
@@ -1519,8 +1524,11 @@ function snap(at) {
 async function send() {
   /* An answer that never comes must not stop everything. */
   if (busy && mode === 'track' && performance.now() - sentAt > 5000) { busy = false; turn++; }
+  if (busy && performance.now() - sentAt > 25000) { busy = false; turn++; }
   if (busy || !stream || !video.videoWidth || $('boxdlg').open || !MAP || mode === 'off') return;
   const now = performance.now(); if (mode === 'track' && !me) return look();
+  /* About 16 readings a second are plenty, because the drawing glides in between. Half of that while you stand still, and fewer while the minimap is hidden. */
+  if (now - askedAt < (mode === 'track' && !lostAt ? held && !doubt ? 118 : 58 : hidden ? 118 : 38)) return; askedAt = now;
   /* Between full searches it keeps an eye on where you were last seen, for when you leave a cave, a building or open water. */
   if (chosen) { soon = soon.filter(q => (q.id || MAP.id) === chosen.id); if (lastSpot && lastSpot.id !== chosen.id) lastSpot = null; }
   if (mode === 'find' && soon.length) { spot = soon.shift(); mode = 'near'; }
@@ -1539,23 +1547,23 @@ async function send() {
   }
   /* No arrow means a menu, a loading screen or a cutscene, so wait. A circle drawn by hand is tried anyway after a while. */
   if (ok) goneAt = now;
-  if (ok) { arrowSeen = true; if (hidden) { hidden = false; lostAt = 0; foundAt = 0; say(mode === 'track' ? 'Tracking you on ' + placeName() + '.' : 'Looking for you\u2026', mode === 'track' ? 'ok' : ''); } }
+  if (ok) { arrowSeen = true; if (hidden) { if (now - waitFrom > 1200) jumpAt = now; hidden = false; lostAt = 0; foundAt = 0; say(mode === 'track' ? 'Tracking you on ' + placeName() + '.' : 'Looking for you\u2026', mode === 'track' ? 'ok' : ''); } }
   else if (!hand || arrowSeen || now - waitFrom < 6000) {
     if (!hidden) waitFrom = now; hidden = true; lostAt = 0; const dark = black(ring ? pic : snap({x: .5, y: .5, r: .4}));
     return say(dark && now - waitFrom > 3000 ? 'The shared picture is black. Set the game to windowed mode, then share it again.' : arrowSeen ? 'Paused: the minimap is hidden.' : now - waitFrom > 15000 ? 'I cannot see your minimap yet. Close game menus, and check that you shared the game.' : 'Looking for your minimap\u2026', dark && now - waitFrom > 3000 ? 'bad' : '');
   }
   busy = true; sentAt = now; const t = turn; let id = MAP.id;
-  if (mode === 'find') id = order[0]; else if (mode === 'near') id = spot.id || id;
+  if (mode === 'find') id = order[0].replace(CAVES, ''); else if (mode === 'near') id = spot.id || id;
   try { await feed(id); } catch (e) { if (t === turn) { busy = false; if (mode === 'find' && order.length > 1) order.shift(); else { mode = 'off'; say(e.message, 'bad'); } } return; }
   if (t !== turn) return; if (!stream) { busy = false; return; } if (performance.now() - now > 150) { pic = snap(); sentAt = performance.now(); }
   const q = {do: mode === 'find' ? 'find' : mode === 'near' ? 'near' : 'track', id, n: t, pic};
-  if (mode === 'find') { if (dia) q.dia = dia; q.std = ring.std || ring.exact; q.hand = ring.hand || tries > 1; if (q.std && tries > 1) q.std = false; q.all = tries > 2 && ring.hand; q.caves = id === MAP.id || tries > 0 || load('wuwa-recent', []).slice(0, 2).includes(id); if (id !== MAP.id) say('Checking the ' + REG.find(r => r.id === id).name + ' map\u2026'); }
+  if (mode === 'find') { if (dia) q.dia = dia; q.std = ring.std || ring.exact; q.hand = ring.hand || tries > 1; if (q.std && tries > 1) q.std = false; q.all = tries > 2 && ring.hand; q.only = order[0].endsWith(CAVES); q.caves = !q.only && id !== MAP.id && tries > 0; if (id !== MAP.id) say('Checking the ' + REG.find(r => r.id === id).name + ' map\u2026'); }
   else if (mode === 'near') { q.x = spot.x; q.y = spot.y; q.dia = spot.dia; q.std = ring.std || ring.exact; q.hand = ring.hand; }
-  else { const on = coming(sentAt), dt = way ? Math.min(1, (sentAt - way.t) / 1000) : 0; q.u = way ? way.u : 0; q.v = way ? way.v : 0; q.quick = lostAt ? 0 : 7 + 40 * dt; q.usual = usual; q.cam = ticks % 2 === 0; const gap = !lostAt && lastScore < usual * .85 ? 45 : lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = on.x; q.y = on.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; q.lv = deck;
+  else { const on = coming(sentAt), dt = way ? Math.min(1, (sentAt - way.t) / 1000) : 0; q.u = way ? way.u : 0; q.v = way ? way.v : 0; q.quick = lostAt ? 0 : 7 + 40 * dt; q.usual = usual; q.cam = ticks % 2 === 0 || performance.now() - turnedAt < 700; const gap = !lostAt && lastScore < usual * .85 ? 45 : lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = on.x; q.y = on.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; q.lv = deck;
     /* Now and then, and right away when the picture stops matching, the other floors here are looked at too. */
     if (deck || lostAt || ticks % 4 === 0) { const l = below(me.x, me.y, 70).flatMap(a => a.floors.map(f => f.key)); if (deck) l.unshift(''); q.alts = lostAt || ticks % 4 === 0 ? l.filter(k => k !== (deck || '')).slice(0, 12) : []; } }
   /* While you are followed on a poor match, the rest of this map is searched on the side for a better one. */
-  if (q.do === 'track' && usual < .64 && now - sideAt > 6000 && ring && !deck) { sideAt = now; const copy = pic.slice(); scanner.postMessage({do: 'find', bg: true, id, n: t, dia: 0, std: ring.std || ring.exact, hand: ring.hand, caves: false, pic: copy}, [copy.buffer]); }
+  if (q.do === 'track' && doubt) check(pic, now); else if (q.do === 'track' && usual < .64 && now - sideAt > 6000 && ring && !deck) { sideAt = now; const copy = pic.slice(); scanner.postMessage({do: 'find', bg: true, id, n: t, dia: 0, std: ring.std || ring.exact, hand: ring.hand, caves: false, pic: copy}, [copy.buffer]); }
   (q.do === 'find' ? scanner : finder).postMessage(q, [pic.buffer]);
 }
 finder.onmessage = scanner.onmessage = e => {
@@ -1564,10 +1572,11 @@ finder.onmessage = scanner.onmessage = e => {
   if (r.need) { const d = REG.find(x => x.id === r.id), give = pics => from.postMessage({do: 'block', id: r.id, b: r.need, pics}); pull('data/' + r.id + '/look/f-' + r.need + '.js?' + d.stamp, 'l' + r.id + 'f-' + r.need).then(give, () => give({})); return; }
   if (r.done === 'prep') { prepping = false; prepare(); return; }
   if (r.n !== turn) return;
+  if (r.bg && doubt) return weigh(r);
   if (r.bg) { if (!r.error && mode === 'track' && r.s > .7 && r.s > usual + .15 && r.s - r.next > .1 && Math.hypot(r.x - me.x, r.y - me.y) > 25) { turn++; busy = false; spot = {x: r.x, y: r.y, id: r.id, dia: r.dia, lv: r.lv}; mode = 'near'; } return; }
   busy = false;
   log.push([r.done, r.id, r.error || +(r.s || 0).toFixed(3), +(r.next || 0).toFixed(3), Math.round(r.dia || 0), Math.round(r.x || 0), Math.round(r.y || 0), Math.round(r.ms || 0)].join(' ')); if (log.length > 80) log.shift();
-  if (r.error) { say('Tracking hit a problem: ' + r.error, 'bad'); foundAt = performance.now() + 2000; return; }
+  if (r.error === 'stopped') return; if (r.error) { say('Tracking hit a problem: ' + r.error, 'bad'); foundAt = performance.now() + 2000; return; }
   lastScore = r.s;
   if (r.done === 'track') {
     if (!me || mode !== 'track' || r.id !== MAP.id) return;
@@ -1581,7 +1590,8 @@ finder.onmessage = scanner.onmessage = e => {
     else {
       /* A place that fits less well than the last one, but time after time where you are expected, is right all the same. */
       const p = coming(sentAt); if (r.s >= .55 && Math.hypot(r.x - p.x, r.y - p.y) < 4) { if (++agree > 5) { agree = 0; usual = r.s / .8; lostAt = 0; say('Tracking you on ' + placeName() + '.', 'ok'); return move(r); } } else agree = 0;
-      if (!lostAt) lostAt = performance.now(); if (performance.now() - lostAt > 2000) { lostAt = 0; look(); if (lastSpot) soon.push(lastSpot); say('Lost you. Looking again\u2026'); } }
+      if (!lostAt) lostAt = performance.now(); /* After a loading screen you are most likely somewhere else. */
+      if (performance.now() - lostAt > (performance.now() - jumpAt < 4000 ? 300 : 2000)) { lostAt = 0; look(); if (lastSpot) soon.push(lastSpot); say('Lost you. Looking again\u2026'); } }
     return;
   }
   const near = r.done === 'near';
@@ -1590,7 +1600,9 @@ finder.onmessage = scanner.onmessage = e => {
   /* Only the map that is open may win at once. A coast or a rock looks much the same on many maps, so any other one has to beat all of them. */
   if (near ? r.s >= (sure && r.id === MAP.id ? .48 : .6) : r.id === MAP.id && r.s >= .65 && r.s - r.next > .15 || r.s >= .9 && r.s - r.next >= .2 || r.s >= .8 && r.s - r.next > .15 && load('wuwa-recent', []).slice(0, 3).includes(r.id)) return lock(r);
   if (!near) {
-    pool.push(r); order.shift(); if (!tries && r.id === MAP.id && lastSpot && lastSpot.id !== MAP.id) soon.push(lastSpot); if (order.length) return;
+    /* On the open map a decent match is nearly always right. You are shown there at once, and the rest is checked on the side. */
+    if (r.id === MAP.id && (chosen ? r.s >= .68 && r.s - r.next > .08 : r.s >= .6 && r.s - r.next > .03) && performance.now() - guessedAt > 12000) return guess(r);
+    const twice = pool.find(q => q.id === r.id); if (!twice) pool.push(r); else if (r.s > twice.s || !r.lv === !twice.lv) pool[pool.indexOf(twice)] = r; order.shift(); if (r.id === MAP.id && r.s < .5) order = order.filter(i => i !== r.id); if (!tries && r.id === MAP.id && lastSpot && lastSpot.id !== MAP.id) soon.push(lastSpot); if (order.length) return;
     /* No region matched strongly, so try the best of them all. */
     const late = load('wuwa-recent', []).slice(0, 3); for (const q of pool) q.v = q.s + (q.id === MAP.id ? .06 : late.includes(q.id) ? .04 : 0);
     pool.sort((a, b) => b.v - a.v); const w = pool[0], rival = pool.find(q => q !== w && !samePlace(q, w)), lead = w.v - (rival ? rival.v : 0), own = w.s - w.next, same = maybe && maybe.id === w.id && Math.hypot(maybe.x - w.x, maybe.y - w.y) < 150; maybe = w;
@@ -1617,16 +1629,42 @@ function overEdge() {
   const now = performance.now(); if (now - edgeAt < 2000 || chosen || deck || !WORLD.includes(MAP.id)) return; edgeAt = now; const id = MAP.id, t = turn;
   rightful({id, x: me.x, y: me.y, s: usual, dia}).then(r => { if (r.id !== id && t === turn && mode === 'track' && MAP.id === id) { turn++; busy = false; take(r); } }).catch(() => {});
 }
+/* ---------- A first guess ---------- */
+/* doubt: you are shown at a likely spot of the open map, and it is not certain yet. Until then Auto-collect waits. */
+let doubt = null, guessedAt = -1e9;
+function guess(r) {
+  const own = r.id, rest = order.map(i => i.replace(CAVES, '')).filter(i => i !== own), left = [...new Set(rest)], list = []; left.forEach((id, i) => { if (i % 2 === 0) list.push(own); list.push(id); }); list.push(own, own);
+  guessedAt = performance.now(); take(r); doubt = {list: chosen ? [own, own, own] : list, votes: 0, busy: false, at: null, from: {x: me.x, y: me.y}, rival: null, other: 0}; say('You are probably here. Checking\u2026', 'ok');
+}
+function check(pic, now) {
+  if (doubt.busy || now - guessedAt < 250) return;
+  /* Certain once you were followed for a while, because a wrong spot is lost as soon as you move, or once no other map comes close. */
+  const moved = Math.hypot(me.x - doubt.from.x, me.y - doubt.from.y); if (!doubt.list.length) { if (moved > 20 || doubt.votes && doubt.other < Math.max(lastScore, usual) - .06) settleOn(); return; } if (moved > 45 && doubt.votes > 1) return settleOn();
+  const id = doubt.list.shift(), copy = pic.slice(), t = turn; doubt.busy = true; doubt.at = {x: me.x, y: me.y}; const d = doubt;
+  feed(id).then(() => { if (t === turn && doubt === d) scanner.postMessage({do: 'find', bg: true, id, n: t, dia: 0, std: ring.std || ring.exact, hand: ring.hand, caves: false, pic: copy}, [copy.buffer]); }, () => { d.busy = false; });
+}
+function settleOn() { doubt = null; say('Tracking you on ' + placeName() + '.', 'ok'); }
+function weigh(r) {
+  const d = doubt; d.busy = false; if (r.error || mode !== 'track' || lostAt) return; const gapTo = Math.hypot(r.x - d.at.x, r.y - d.at.y), here = Math.max(lastScore, usual);
+  if (r.id === MAP.id) {
+    if (deck) return; if (r.s >= .55 && gapTo < 18) { d.votes++; if (r.s >= .65 && r.s - r.next > .15) settleOn(); return; }
+    if (r.s > here + .05) { d.votes = 0; turn++; busy = false; take(r); doubt = {...d, from: {x: r.x, y: r.y}, other: d.other}; } return;
+  }
+  /* Another map has to fit clearly better, twice. */
+  d.other = Math.max(d.other, r.s - r.next > .02 ? r.s : 0);
+  if (r.s >= .7 && r.s > here + .08 && r.s - r.next > .04) { if (d.rival && d.rival.id === r.id && Math.hypot(d.rival.x - r.x, d.rival.y - r.y) < 150) { doubt = null; turn++; busy = false; spot = {x: r.x, y: r.y, id: r.id, dia: r.dia, lv: r.lv}; mode = 'near'; return; } d.rival = r; d.list.unshift(r.id); }
+}
 function lock(r) {
   if (chosen) { chosen = null; return take(r); } if (!WORLD.includes(r.id)) return take(r); const t = turn; mode = 'off'; rightful(r).then(q => { if (t === turn) take(q); }, () => { if (t === turn) take(r); });
 }
 function take(r) {
+  doubt = null; scanner.postMessage({do: 'tidy'});
   lastSpot = {x: r.x, y: r.y, id: r.id, last: true}; panned = false;
   maybe = null; dia = r.dia; usual = r.s; save('wuwa-recent', [r.id, ...load('wuwa-recent', []).filter(i => i !== r.id)].slice(0, 6)); lostAt = 0; const said = () => { toDeck(r.lv); say('Tracking you on ' + placeName() + '.', 'ok'); };
   if (r.id === MAP.id) { mode = 'track'; arrive(r); return said(); }
   mode = 'off'; const t = turn; go(r.id, r).then(() => { if (t === turn) { mode = 'track'; said(); } }).catch(x => say(x.message, 'bad'));
 }
-let spot = null, lastPic = null, sameAt = 0, settled = null, freshAt = 0, sentAt = 0, agree = 0, sideAt = 0;
+let spot = null, lastPic = null, sameAt = 0, settled = null, freshAt = 0, sentAt = 0, askedAt = 0, agree = 0, sideAt = 0, jumpAt = -1e9;
 
 /* ---------- Smooth movement ---------- */
 /* Every reading is a little off and they do not come evenly. From all of them together follows where you are and how fast you go (u, v in metres a second), and the drawing glides along with that. */
@@ -1654,17 +1692,17 @@ const wayNow = () => way && {x: held ? held.x : way.x, y: held ? held.y : way.y,
 /* Moves what is drawn (see) a step closer. Says how many metres it is from what was drawn last. */
 function glide(now) {
   if (!me || !way) { see = null; return 0; } const q = MINI || !held ? way : {...held, u: 0, v: 0}, c = coast(now - way.t - LATE) / 1000, x = q.x + q.u * c, y = q.y + q.v * c, dt = now - seeAt, ang = cam ? cam.a : null; seeAt = now;
-  if (!see || dt > 600 || Math.hypot(x - see.x, y - see.y) > 25) { see = {x, y, h: heading, c: ang, done: null}; return 99; }
+  if (!see || dt > 900 || Math.hypot(x - see.x, y - see.y) > 25) { see = {x, y, h: heading, c: ang, done: null}; return 99; }
   const k = 1 - Math.exp(-dt / SOFT), g = 1 - Math.exp(-dt / 75); see.x += (x - see.x) * k; see.y += (y - see.y) * k; see.h += turnBy(see.h, heading) * g; see.c = ang === null ? null : see.c === null ? ang : see.c + turnBy(see.c, ang) * g;
   const d = see.done; return d ? Math.hypot(see.x - d.x, see.y - d.y) + 6 * (Math.abs(turnBy(d.h, see.h)) + (see.c === null || d.c === null ? 0 : Math.abs(turnBy(d.c, see.c)))) : 99;
 }
 function arrive(r) { me = {x: r.x, y: r.y, hx: r.x, hy: r.y}; way = held = odd = null; reckon(r.x, r.y, performance.now()); agree = 0; settled = null; seenAt = performance.now(); if (opt.follow) { view.x = r.x; view.y = r.y; view.s = Math.max(view.s, 1.5); } nearest(); dirty = miniDirty = true; }
 /* Where the character faces and the camera looks, as the minimap shows it. A view that jumps has to be seen twice. */
-let headAt = -1e9, cam = null, camNext = null;
+let headAt = -1e9, turnedAt = -1e9, cam = null, camNext = null;
 const turnBy = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 function look2(r) {
   const now = performance.now(); if (r.head !== null && r.head !== undefined) { heading += turnBy(heading, r.head) * (now - headAt > 1500 ? 1 : .7); headAt = now; }
-  if (!r.cam || r.cam.s < .4 || r.cam.d < 3) return; const a = r.cam.a, old = cam && now - cam.at < 2500;
+  if (!r.cam || r.cam.s < .4 || r.cam.d < 3) return; const a = r.cam.a, old = cam && now - cam.at < 2500; if (old && Math.abs(turnBy(cam.a, a)) > .12) turnedAt = now;
   if (old && Math.abs(turnBy(cam.a, a)) > .6 && !(camNext !== null && Math.abs(turnBy(camNext, a)) < .5)) { camNext = a; return; } const jump = !old || Math.abs(turnBy(cam.a, a)) > .6; camNext = null; cam = {a: jump ? a : cam.a + turnBy(cam.a, a) * .7, at: now};
 }
 function move(r) {
@@ -1725,7 +1763,7 @@ const HOLD = 3000; /* how long Auto-collect waits next to a marker */
 function auto() {
   /* One that was just taken back is left alone until you walk away from it. */
   if (calm && gap(calm) > 15) calm = null;
-  if (!opt.auto || !here || calm && here.id === calm.id || gap(here) > 5) { nearId = null; return; }
+  if (doubt || !opt.auto || !here || calm && here.id === calm.id || gap(here) > 5) { nearId = null; return; }
   /* The time only counts while you are being tracked. */
   const now = performance.now(), gone = now - nearSeen > 1500; nearSeen = now;
   if (nearId !== here.id || gone) { nearId = here.id; nearSince = now; } else if (now - nearSince > HOLD) { say('Collected: ' + here.type.name, 'ok'); nearId = null; tick(here, true); }
@@ -1859,7 +1897,7 @@ function miniInto(w) {
     }
     sift.replaceChildren(q, all); all.scrollTop = at;
   };
-  const spin = at => { if (pip !== w || w.closed) return; const real = performance.now(), now = MINI && at || real, on = glide(now) * miniS > .04; spunAt = real; if (miniDirty || nearId || on && now - miniAtT > 10.5) { miniAtT = now; drawMini(); } w.requestAnimationFrame(spin); }; w.requestAnimationFrame(spin);
+  const spin = at => { if (pip !== w || w.closed) return; const real = performance.now(), now = MINI && at || real, on = glide(now) * miniS > .1; spunAt = real; if (miniDirty && now - miniAtT > 14 || (nearId || on) && now - miniAtT > 14) { miniAtT = now; drawMini(); } w.requestAnimationFrame(spin); }; w.requestAnimationFrame(spin);
   const bareMini = yes => { b.hidden = mp.hidden = yes; ey.innerHTML = eye(!yes); ey.title = yes ? 'Show controls' : 'Hide controls'; ey.setAttribute('aria-label', ey.title); }; bareMini(!!load('wuwa-minibare', false));
   ey.onclick = () => { bareMini(!b.hidden); save('wuwa-minibare', b.hidden); drawMini(); }; sk.onclick = () => act('skip'); un.onclick = () => act('undo'); fb.onclick = () => { const l = miniCaves(), f = l.flatMap(a => a.floors.map(floor => ({area: a, floor}))), n = level ? f.findIndex(q => q.floor === level.floor) + 1 : 0; act('floor', f[n] ? f[n].floor.key : null); drawMini(); };
   /* Without a position it shows what the map shows, until it is moved or zoomed itself. */
@@ -1893,7 +1931,7 @@ function drawMini() {
 /* A worker clock keeps going while the game is in front. */
 let spunAt = 0, miniAtT = 0;
 const beat = () => { const slow = performance.now() - spunAt > 120; if (MINI) { if (miniDirty && slow) drawMini(); return; } if (pip && pip.remote && Date.now() - pip.at > 100000) miniGone(); drawShot(); send(); if (miniDirty && (slow || !pip || pip.remote) || pip && pip.closed) drawMini(); };
-try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),15)'], {type: 'text/javascript'}))); k.onmessage = beat; } catch (e) { setInterval(beat, 15); }
+try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),20)'], {type: 'text/javascript'}))); k.onmessage = beat; } catch (e) { setInterval(beat, 20); }
 
 /* WuWa Map (the program) downloads maps while this page is open and leaves notes here about how far it is. */
 let news = {}, newsAt = 0;
