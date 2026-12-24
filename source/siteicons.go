@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,8 +18,8 @@ var siteFile = regexp.MustCompile(`^[a-f0-9]{24}\.(png|jpg|jpeg|webp)$`)
 
 // The icons of ghzs666.com, for every map it has. Its lists are asked for once a day. Pictures that are here are never asked for again.
 func saveSiteIcons() error {
-	list, points := filepath.Join(data, "site-icons.js"), filepath.Join(data, "site-points.js")
-	if s, err := os.Stat(list); err == nil && time.Since(s.ModTime()) < 24*time.Hour && hasFile(points) {
+	list, points, tagged := filepath.Join(data, "site-icons.js"), filepath.Join(data, "site-points.js"), filepath.Join(data, "sub-areas.js")
+	if s, err := os.Stat(list); err == nil && time.Since(s.ModTime()) < 24*time.Hour && hasFile(points) && hasFile(tagged) {
 		return nil
 	}
 	tell("Checking the icons", 0, true, "", true)
@@ -37,6 +38,7 @@ func saveSiteIcons() error {
 	dir := filepath.Join(data, "icons", "site")
 	os.MkdirAll(dir, 0o755)
 	jobs, entries, seen, extra := []job{}, [][3]string{}, map[string]bool{}, []extraType{}
+	tags := newTags()
 	for _, m := range append([]siteMap{{"", "Huanglong"}}, maps...) {
 		from := siteAPI
 		if m.ID != "" {
@@ -51,8 +53,9 @@ func saveSiteIcons() error {
 				Own    string `json:"name"`
 				Icon   string `json:"icon_url"`
 				Points []struct {
-					ID string `json:"_id"`
-					At [2]num `json:"coordinates"`
+					ID   string          `json:"_id"`
+					At   [2]num          `json:"coordinates"`
+					Area json.RawMessage `json:"area"`
 				} `json:"points"`
 			} `json:"resources"`
 		}
@@ -61,6 +64,9 @@ func saveSiteIcons() error {
 		}
 		for _, g := range groups {
 			for _, r := range g.Resources {
+				for _, p := range r.Points {
+					tags.add(m.ID, p.Area, p.At)
+				}
 				f := strings.TrimPrefix(r.Icon, siteFiles)
 				if !siteFile.MatchString(f) {
 					continue
@@ -111,12 +117,41 @@ func saveSiteIcons() error {
 	if b, err = json.Marshal(extra); err == nil {
 		put(points, []byte("WUWA_EXTRA("+string(b)+");"))
 	}
+	if b, err = json.Marshal(tags); err == nil {
+		put(tagged, []byte("WUWA_TAGS("+string(b)+");"))
+	}
 	if len(here) > 200 {
 		dropCopies()
 	}
 	myIcons()
 	saveList()
 	return nil
+}
+
+// Which sub-area (like Norfall Barrens) a marker of ghzs666.com is in. The page works out the borders from these.
+type tagList struct {
+	Names []string                `json:"names"`
+	Maps  map[string][][3]float64 `json:"maps"` // Number of the name, latitude, longitude.
+	at    map[string]int
+}
+
+func newTags() *tagList { return &tagList{[]string{}, map[string][][3]float64{}, map[string]int{}} }
+
+func (t *tagList) add(site string, area json.RawMessage, at [2]num) {
+	var a struct {
+		Name string `json:"name"`
+	}
+	if len(area) == 0 || json.Unmarshal(area, &a) != nil || a.Name == "" || !at[0].ok || !at[1].ok {
+		return
+	}
+	n, ok := t.at[a.Name]
+	if !ok {
+		n = len(t.Names)
+		t.at[a.Name] = n
+		t.Names = append(t.Names, a.Name)
+	}
+	r := func(v float64) float64 { return math.Round(v*1e4) / 1e4 }
+	t.Maps[site] = append(t.Maps[site], [3]float64{float64(n), r(at[0].v), r(at[1].v)})
 }
 
 // Marker types that wuthering.gg does not have. Their places come from ghzs666.com.

@@ -80,9 +80,51 @@ var photoHost = func(u *url.URL) bool {
 	return u.Scheme == "https" && strings.HasSuffix(u.Hostname(), ".kurobbs.com")
 }
 
+// Some beacons of the official map say in which sub-area they stand, like "nation-sub-area-place". Lahai-Roi needs these.
+func saveBeacons() error {
+	mark := filepath.Join(photoDir(), "beacons.txt")
+	file := filepath.Join(data, "sub-beacons.js")
+	if b, _ := os.ReadFile(mark); kuroVer == "" || string(b) == kuroVer && hasFile(file) {
+		return nil
+	}
+	out := [][4]any{}
+	for s := range kuroStates {
+		b, err := os.ReadFile(filepath.Join(floorDir(), "position-"+s+".json"))
+		if err != nil {
+			continue
+		}
+		var all []struct {
+			ID       string `json:"id"`
+			Location []struct {
+				Text string `json:"description"`
+				X, Y num
+			} `json:"location"`
+		}
+		if json.Unmarshal(b, &all) != nil {
+			continue
+		}
+		for _, t := range all {
+			for _, l := range t.Location {
+				if p := strings.Split(l.Text, "-"); (t.ID == "CS_01" || t.ID == "CS_02") && len(p) > 1 && l.X.ok && l.Y.ok {
+					out = append(out, [4]any{strings.TrimSpace(p[1]), s, l.X.v / 100, l.Y.v / 100})
+				}
+			}
+		}
+	}
+	b, err := json.Marshal(out)
+	if err == nil {
+		err = put(file, []byte("WUWA_BEACONS("+string(b)+");"))
+	}
+	if err != nil {
+		return err
+	}
+	return put(mark, []byte(kuroVer))
+}
+
 var (
 	photoID   = regexp.MustCompile(`^\d{12,22}$`)
-	photoTurn sync.Mutex // One at a time, so that quick clicks do not turn into a flood.
+	photoBusy sync.Map                 // One lock for each marker, so that nothing is fetched twice.
+	photoSlot = make(chan struct{}, 3) // At most three markers at a time.
 	errNoSite = errors.New("no answer")
 )
 
@@ -96,8 +138,9 @@ func photos(id string) (int, error) {
 	if !photoID.MatchString(id) {
 		return 0, errors.New("not a marker")
 	}
-	photoTurn.Lock()
-	defer photoTurn.Unlock()
+	l, _ := photoBusy.LoadOrStore(id, &sync.Mutex{})
+	l.(*sync.Mutex).Lock()
+	defer l.(*sync.Mutex).Unlock()
 	file := filepath.Join(photoDir(), id+".json")
 	old := photoNote{}
 	if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &old) == nil {
@@ -106,6 +149,8 @@ func photos(id string) (int, error) {
 			return old.N, nil
 		}
 	}
+	photoSlot <- struct{}{}
+	defer func() { <-photoSlot }()
 	r := request("POST", kuroAPI+"/map/core/position/getDetailOnline", strings.NewReader("id="+id))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("wiki_type", "10") // The number of the map among the sites of its maker.
@@ -128,33 +173,45 @@ func photos(id string) (int, error) {
 		note("Photo of %s: the official map answered %d", id, o.Code)
 		return 0, errNoSite
 	}
-	n := 0
+	links := []string{}
 	if o.Data != nil {
 		for _, p := range o.Data.Content.Pictures {
-			u, err := url.Parse(p)
-			if n == 4 || err != nil || !photoHost(u) {
-				continue
+			if u, err := url.Parse(p); err == nil && photoHost(u) && len(links) < 4 {
+				u.RawQuery = "x-oss-process=image/resize,w_1280/format,webp" // Their own way to ask for a small copy.
+				links = append(links, u.String())
 			}
-			u.RawQuery = "x-oss-process=image/resize,w_1280/format,webp" // Their own way to ask for a small copy.
-			b, code, err := fetch(client, u.String())
+		}
+	}
+	// All of them at once: each takes over a second, most of it waiting.
+	got := make([][]byte, len(links))
+	var all sync.WaitGroup
+	for i, u := range links {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			b, code, err := fetch(client, u)
 			if err != nil || code != 200 || !strings.HasPrefix(http.DetectContentType(b), "image/") {
-				note("Photo of %s: %s answered %d", id, u.Host, code)
-				if n == 0 {
-					return 0, errNoSite
-				}
-				break
+				note("Photo of %s: answered %d", id, code)
+				return
 			}
-			if err = os.MkdirAll(photoDir(), 0o755); err == nil {
-				err = put(photoFile(id, n+1), b)
-			}
-			if err != nil {
+			got[i] = b
+		}()
+	}
+	all.Wait()
+	n := 0
+	os.MkdirAll(photoDir(), 0o755)
+	for _, b := range got {
+		if b != nil {
+			if err = put(photoFile(id, n+1), b); err != nil {
 				return 0, err
 			}
 			n++
 		}
 	}
+	if n == 0 && len(links) > 0 {
+		return 0, errNoSite
+	}
 	b, _ = json.Marshal(photoNote{n, time.Now().Unix()})
-	os.MkdirAll(photoDir(), 0o755)
 	return n, put(file, b)
 }
 

@@ -38,6 +38,8 @@ button.main{background:var(--gold);border-color:var(--gold);color:#1a1408;font-w
 #where{padding:9px 12px;max-width:260px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #where::after{content:"";display:inline-block;margin-left:9px;border:5px solid transparent;border-top-color:var(--dim);border-bottom:0;vertical-align:middle}
 #placel h3,#alllist h3{margin:8px 0 2px;padding:0 13px;font-size:12px;font-weight:600;color:var(--dim)}#placel h3:first-child,#alllist h3:first-child{margin-top:2px}
+.zone .row{display:flex;gap:6px}.zone .t{flex:1;min-width:0;display:flex;gap:8px;text-align:left;font-weight:600}.zone .t span{flex:1}.zone em{font-style:normal;color:var(--dim);font-weight:400}.zone p{margin:4px 2px 3px;color:var(--dim);font-size:12px}.zone .bar{height:5px;background:var(--raise);border-radius:3px;overflow:hidden;margin-bottom:6px}.zone .bar i{display:block;height:100%;background:var(--gold)}#many{width:min(400px,92vw)}#many h2{margin-bottom:4px}
+#placel .pl{display:flex}#placel .pl .fold{flex:none;width:34px;padding:0;text-align:center;color:var(--dim)}#placel button.sub{padding-left:30px;color:var(--dim)}#placel button.sub:hover,#placel button.sub.at{color:var(--text)}
 #places{left:126px;top:58px;width:300px;max-width:calc(100vw - 138px);max-height:calc(100vh - 80px);padding:8px;z-index:7;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px #0008}
 #placeq{width:100%;background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
 #placel{overflow:auto;min-height:0}#placel button{display:block;width:100%;text-align:left;background:none;border-color:transparent}
@@ -103,6 +105,7 @@ dialog::backdrop{background:#000a}dialog h2{margin:0 0 6px;font-size:18px}dialog
 <div class="box" id="pop" hidden></div>
 <div class="box" id="ask" role="alertdialog" aria-label="Restore progress" hidden><p id="asktext"></p><div class="row"><button class="main" id="askyes">Restore</button><button id="askno">No, start fresh</button></div></div>
 <dialog id="all"><h2>All maps</h2><p id="alltext"></p><div id="alllist"></div><button class="main" id="allclose">Close</button></dialog>
+<dialog id="many"></dialog>
 <dialog id="big" aria-label="Photo"><img alt=""></dialog>
 <dialog id="boxdlg">
   <h2>Where is your minimap?</h2>
@@ -119,8 +122,8 @@ let latest = -1; const asked = new Map();
 onmessage = async e => {
   const q = e.data; if (q.n !== undefined) latest = q.n;
   try {
-    if (q.do === 'map') { for (const l of [seen, asked]) for (const k of l.keys()) if (k.startsWith(q.id + '/') || k.startsWith(q.id + '@')) l.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; const pics = {}; for (const k in q.pics) pics[k] = pack(q.pics[k]); maps[q.id] = {...q, pics, blocks: new Set(q.blocks)}; return; }
-    if (q.do === 'caves') { const m = maps[q.id]; if (!m) return; m.caves = q.caves; for (const k of asked.keys()) if (k.startsWith(q.id + '/cave:')) asked.delete(k); for (const k of seen.keys()) if (k.startsWith(q.id + '@')) seen.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; return; }
+    if (q.do === 'map') { sharp.clear(); for (const l of [seen, asked]) for (const k of l.keys()) if (k.startsWith(q.id + '/') || k.startsWith(q.id + '@')) l.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; const pics = {}; for (const k in q.pics) pics[k] = pack(q.pics[k]); maps[q.id] = {...q, pics, blocks: new Set(q.blocks)}; return; }
+    if (q.do === 'caves') { const m = maps[q.id]; if (!m) return; sharp.clear(); m.caves = q.caves; for (const k of asked.keys()) if (k.startsWith(q.id + '/cave:')) asked.delete(k); for (const k of seen.keys()) if (k.startsWith(q.id + '@')) seen.delete(k); for (const k in maps) if (k.startsWith(q.id + '@')) delete maps[k]; return; }
     if (q.do === 'block') { const a = asked.get(q.id + '/' + q.b); if (a) a.ok(q.pics); return; }
     if (q.do === 'prep') { await overview(maps[q.id]); postMessage({done: 'prep', id: q.id}); return; }
     const t0 = performance.now(); let r;
@@ -183,7 +186,21 @@ function detail(d, w, h, ch, b, ok) {
   return o;
 }
 /* A rectangle of map detail, three colours per pixel. */
-async function cut(m, z, x0, y0, w, h) {
+/* While tracking, the same few tiles are needed again and again, so their detail is kept. */
+const sharp = new Map();
+function sharpTile(m, z, tx, ty) {
+  const k = m.id + '/' + z + '/' + tx + '/' + ty; let p = sharp.get(k); if (p) { sharp.delete(k); sharp.set(k, p); return p; }
+  p = (async () => { const b = Math.max(2, Math.round(AREA / mpp(m, z))), a = await raw(m, z, tx * 256 - b, ty * 256 - b, 256 + 2 * b, 256 + 2 * b), f = detail(a.d, a.w, a.h, 3, b), o = new Float32Array(256 * 256 * 3); for (let y = 0; y < 256; y++) o.set(f.subarray(((y + b) * a.w + b) * 3, ((y + b) * a.w + b + 256) * 3), y * 768); return o; })();
+  sharp.set(k, p); p.catch(() => sharp.delete(k)); if (sharp.size > 20) sharp.delete(sharp.keys().next().value); return p;
+}
+async function cut(m, z, x0, y0, w, h, keep) {
+  if (keep) {
+    const o = new Float32Array(w * h * 3), n = 1 << z;
+    for (let ty = Math.max(0, y0 >> 8); ty <= Math.min(n - 1, (y0 + h - 1) >> 8); ty++) for (let tx = Math.max(0, x0 >> 8); tx <= Math.min(n - 1, (x0 + w - 1) >> 8); tx++) {
+      const t = await sharpTile(m, z, tx, ty), a = Math.max(x0, tx * 256), b = Math.min(x0 + w, tx * 256 + 256);
+      for (let y = Math.max(y0, ty * 256); y < Math.min(y0 + h, ty * 256 + 256); y++) o.set(t.subarray(((y - ty * 256) * 256 + a - tx * 256) * 3, ((y - ty * 256) * 256 + b - tx * 256) * 3), ((y - y0) * w + a - x0) * 3);
+    } return {d: o, w, h, x0, y0};
+  }
   const b = Math.max(2, Math.round(AREA / mpp(m, z))), a = await raw(m, z, x0 - b, y0 - b, w + 2 * b, h + 2 * b), f = detail(a.d, a.w, a.h, 3, b), o = new Float32Array(w * h * 3);
   for (let y = 0; y < h; y++) o.set(f.subarray(((y + b) * a.w + b) * 3, ((y + b) * a.w + b + w) * 3), y * w * 3);
   return {d: o, w, h, x0, y0};
@@ -202,7 +219,7 @@ let maskFor = null, mask = null;
 function plain(pic) {
   if (maskFor === pic) return mask; maskFor = pic; const N = OUT * OUT, odd = new Uint8Array(N), lum = new Float32Array(N); mask = new Uint8Array(N).fill(1);
   for (let i = 0; i < N; i++) lum[i] = pic[i * 4] * .3 + pic[i * 4 + 1] * .6 + pic[i * 4 + 2] * .1;
-  const med = l => { l.sort((a, b) => a - b); return l[l.length >> 1] || 0; }, G = 16, C = OUT / G;
+  const hist = new Uint16Array(256), med = l => { hist.fill(0); for (const v of l) hist[v]++; let n = l.length >> 1, i = 0; while (i < 255 && n >= hist[i]) n -= hist[i++]; return l.length ? i : 0; }, G = 16, C = OUT / G;
   for (let gy = 0; gy < C; gy++) for (let gx = 0; gx < C; gx++) {
     const l = [[], [], []]; for (let y = Math.max(0, gy * G - 16); y < Math.min(OUT, gy * G + 32); y += 2) for (let x = Math.max(0, gx * G - 16); x < Math.min(OUT, gx * G + 32); x += 2) if (Math.hypot(x - 63.5, y - 63.5) < 58) for (let c = 0; c < 3; c++) l[c].push(pic[(y * OUT + x) * 4 + c]);
     const m = l.map(med), dv = l.map((a, c) => Math.max(5, med(a.map(v => Math.abs(v - m[c]))) * 1.48) * 3.2);
@@ -256,9 +273,9 @@ function likeMost(p, im, cx, cy) {
 /* The game's minimap covers about 160 m from side to side. The circle is drawn by hand, so sizes close to that are tried first and the full range only if they fail. */
 const USUAL = [136, 144, 152, 160, 168, 178, 188], DIAS = []; for (let d = 90; d < 460; d *= 1.11) DIAS.push(d);
 
-async function best(m, pic, x, y, reach, dias, z) {
+async function best(m, pic, x, y, reach, dias, z, keep) {
   const k = mpp(m, z), cx = Math.round(x / k), cy = Math.round(y / k), r = Math.ceil(reach / k), pad = Math.ceil(Math.max(...dias) / 2 / k) + 2, x0 = cx - r - pad, y0 = cy - r - pad;
-  const im = await cut(m, z, x0, y0, (r + pad) * 2 + 1, (r + pad) * 2 + 1); let top = {s: -1};
+  const im = await cut(m, z, x0, y0, (r + pad) * 2 + 1, (r + pad) * 2 + 1, keep); let top = {s: -1};
   for (const dia of dias) {
     const p = points(pic, dia, k, 500), step = r > 6 ? 2 : 1; let b = {s: -1};
     for (let v = -r; v <= r; v += step) for (let u = -r; u <= r; u += step) { const s = like(p, im, u + r + pad, v + r + pad); if (s > b.s) b = {s, u, v}; }
@@ -273,8 +290,61 @@ async function best(m, pic, x, y, reach, dias, z) {
 }
 const sizes = q => q.all ? DIAS : q.std ? [160] : q.hand ? USUAL : [150, 160, 170];
 async function track(q) {
-  const m = maps[q.id], d = q.dia, dias = q.wide ? [d * .94, d, d * 1.06] : [d], on = q.lv ? onFloor(m, q.lv) : m, r = {...await best(on, q.pic, q.x, q.y, q.reach, dias, m.fine), lv: q.lv || null}; let alt = null;
-  for (const k of q.alts || []) { const a = await best(k ? onFloor(m, k) : m, q.pic, q.x, q.y, q.reach, [d], m.fine); if (!alt || a.s > alt.s) alt = {...a, lv: k || null}; } return {...r, alt};
+  const m = maps[q.id], d = q.dia, dias = q.wide ? [d * .94, d, d * 1.06] : [d], on = q.lv ? onFloor(m, q.lv) : m; let r = {...await best(on, q.pic, q.x, q.y, Math.min(q.reach, q.quick || 99), dias, m.fine, true), lv: q.lv || null}, alt = null;
+  /* It looks close by first, and only further away when that does not fit as well as usual. */
+  if (q.quick && q.quick < q.reach && r.s < q.usual * .85) { const w = await best(on, q.pic, q.x, q.y, q.reach, dias, m.fine, true); if (w.s > r.s) r = {...w, lv: r.lv}; }
+  for (const k of q.alts || []) { const a = await best(k ? onFloor(m, k) : m, q.pic, q.x, q.y, q.reach, [d], m.fine, true); if (!alt || a.s > alt.s) alt = {...a, lv: k || null}; }
+  const head = facing(q.pic, 160 / r.dia), cam = head && r.s > .45 && q.cam ? camera(q.pic, await under(on, r.x, r.y, r.dia), head) : null; return {...r, alt, head: head && head.a, cam, asked: q.cam};
+}
+/* The gold arrow shows where the character faces. It is compared with the arrow's shape at every angle. */
+const SHAPE = [[16, 0], [-11, 10], [-5, 0], [-11, -10]], shapesAt = new Map();
+function arrowsAt(k) {
+  const key = Math.round(k * 20); if (shapesAt.has(key)) return shapesAt.get(key); const l = [];
+  for (let g = 0; g < 360; g++) {
+    const c = Math.cos(g * Math.PI / 180), n = Math.sin(g * Math.PI / 180), p = SHAPE.map(([a, b]) => [(a * c - b * n) * key / 20, (a * n + b * c) * key / 20]), dots = []; let sx = 0, sy = 0;
+    for (let y = -22; y <= 22; y++) for (let x = -22; x <= 22; x++) { let on = false; for (let i = 0, j = 3; i < 4; j = i++) if (p[i][1] > y !== p[j][1] > y && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) on = !on; if (on) { dots.push([x, y]); sx += x; sy += y; } }
+    sx /= dots.length; sy /= dots.length; l.push({dots: Int8Array.from(dots.flatMap(([x, y]) => [Math.round(x - sx), Math.round(y - sy)])), sx, sy});
+  } shapesAt.set(key, l); return l;
+}
+function facing(pic, k) {
+  const L = 34, W = 60, g = new Uint8Array(W * W), big = new Uint8Array(W * W), full = new Uint8Array(W * W);
+  for (let y = 4; y < W - 4; y++) for (let x = 4; x < W - 4; x++) { const i = ((y + L) * OUT + x + L) * 4; if (pic[i] > 170 && pic[i + 1] > 130 && pic[i] - pic[i + 2] > 45 && Math.hypot(x + L - 63.5, y + L - 63.5) < 26) g[y * W + x] = 1; }
+  /* The middle of the arrow is white, so holes are filled. */
+  for (let y = 2; y < W - 2; y++) for (let x = 2; x < W - 2; x++) if (g[y * W + x]) for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) big[(y + v) * W + x + u] = 1;
+  let n = 0, mx = 0, my = 0; for (let y = 2; y < W - 2; y++) for (let x = 2; x < W - 2; x++) { let all = 1; for (let v = -2; v <= 2 && all; v++) for (let u = -2; u <= 2; u++) if (!big[(y + v) * W + x + u]) { all = 0; break; } if (all) { full[y * W + x] = 1; n++; mx += x; my += y; } }
+  if (n < 90 || n > 700) return null; mx /= n; my /= n; const cx = Math.round(mx), cy = Math.round(my), l = arrowsAt(k), fit = a => { const d = l[a].dots; let h = 0; for (let i = 0; i < d.length; i += 2) { const x = cx + d[i], y = cy + d[i + 1]; if (x >= 0 && y >= 0 && x < W && y < W && full[y * W + x]) h++; } return h / (d.length / 2 + n - h); };
+  let top = 0, at = 0; for (let a = 0; a < 360; a += 5) { const f = fit(a); if (f > top) { top = f; at = a; } } if (top < .55) return null;
+  /* The middle of all angles nearby that fit about as well is steadier than the best one. */
+  const near = []; for (let a = -9; a <= 9; a++) near.push([a, fit((at + a + 360) % 360)]); const best = Math.max(...near.map(q => q[1])); let w = 0, sum = 0; for (const [a, f] of near) { const q = Math.max(0, f - best + .05); w += q; sum += q * a; }
+  const deg = at + sum / w, t = l[(Math.round(deg) + 360) % 360]; return {a: deg * Math.PI / 180, x: mx + L - t.sx, y: my + L - t.sy, k, s: top};
+}
+/* The piece of the map under the minimap, at the minimap's size. */
+async function under(m, x, y, dia) {
+  const k = mpp(m, m.fine), n = Math.ceil(dia / k) + 4, x0 = Math.floor((x - dia / 2) / k) - 1, y0 = Math.floor((y - dia / 2) / k) - 1, {d} = await raw(m, m.fine, x0, y0, n, n), out = new Float32Array(OUT * OUT * 3);
+  for (let v = 0; v < OUT; v++) for (let u = v & 1; u < OUT; u += 2) {
+    const a = (x + ((u + .5) / OUT - .5) * dia) / k - .5 - x0, b = (y + ((v + .5) / OUT - .5) * dia) / k - .5 - y0, i = Math.floor(a), j = Math.floor(b), f = a - i, g = b - j; if (i < 0 || j < 0 || i > n - 2 || j > n - 2) continue;
+    for (let c = 0; c < 3; c++) { const o = (j * n + i) * 3 + c; out[(v * OUT + u) * 3 + c] = (d[o] * (1 - f) + d[o + 3] * f) * (1 - g) + (d[o + n * 3] * (1 - f) + d[o + n * 3 + 3] * f) * g; }
+  } return out;
+}
+/* Where the camera looks: a see-through cone, a quarter circle wide, that starts at the tip of the arrow. What the map does not explain is brighter inside it. */
+function camera(pic, art, h) {
+  const tx = h.x + 15 * h.k * Math.cos(h.a), ty = h.y + 15 * h.k * Math.sin(h.a), A = [], L = [], B = [], N = 180;
+  for (let y = 0; y < OUT; y++) for (let x = y & 1; x < OUT; x += 2) {
+    const o = (y * OUT + x) * 3, r = art[o], g = art[o + 1], b = art[o + 2]; if (r + g + b < 3 || Math.hypot(x - 63.5, y - 63.5) > 55 || Math.hypot(x - tx, y - ty) < 7 || Math.hypot(x - h.x, y - h.y) < 17) continue;
+    const i = (y * OUT + x) * 4; A.push(r, g, b); L.push(pic[i] * .3 + pic[i + 1] * .6 + pic[i + 2] * .1); let q = Math.atan2(y - ty, x - tx) * 90 / Math.PI; if (q < 0) q += N; B.push(Math.min(N - 1, q | 0));
+  }
+  const n = L.length; if (n < 1500) return null; const w = new Float32Array(n).fill(1), e = new Float32Array(n);
+  for (let turn = 0; turn < 6; turn++) {
+    const M = [0, 1, 2, 3].map(() => new Float64Array(5)); for (let i = 0; i < n; i++) { const p = [A[i * 3], A[i * 3 + 1], A[i * 3 + 2], 1, L[i]]; for (let a = 0; a < 4; a++) { const c = w[i] * p[a]; for (let b = 0; b < 5; b++) M[a][b] += c * p[b]; } }
+    for (let a = 0; a < 4; a++) { M[a][a] += 1e-3; for (let b = 0; b < 4; b++) if (b !== a) { const f = M[b][a] / M[a][a]; for (let c = a; c < 5; c++) M[b][c] -= f * M[a][c]; } }
+    const [r, g, b, c] = [0, 1, 2, 3].map(a => M[a][4] / M[a][a]); for (let i = 0; i < n; i++) e[i] = L[i] - r * A[i * 3] - g * A[i * 3 + 1] - b * A[i * 3 + 2] - c;
+    if (turn === 5) break; const m = Float32Array.from(e).sort()[n >> 1], sd = Float32Array.from(e, v => Math.abs(v - m)).sort()[n >> 1] * 1.48 + .5; for (let i = 0; i < n; i++) w[i] = 1 / (1 + ((e[i] - m) / (1.5 * sd)) ** 2);
+  }
+  const bins = Array.from({length: N}, () => []); for (let i = 0; i < n; i++) bins[B[i]].push(e[i]);
+  const P = new Float64Array(N), W = new Float64Array(N); let sw = 0, sp = 0, spp = 0; bins.forEach((l, i) => { if (l.length < 3) return; l.sort((a, b) => a - b); P[i] = l[l.length >> 1]; W[i] = Math.min(l.length, 30); sw += W[i]; sp += W[i] * P[i]; spp += W[i] * P[i] * P[i]; });
+  const all = spp - sp * sp / sw; let top = null, was = [];
+  for (let c = 0; c < N; c++) { let a = 0, p = 0; for (let u = -22; u <= 22; u++) { const i = (c + u + N) % N; a += W[i]; p += W[i] * P[i]; } const o = sw - a, s = a < 60 || o < 60 ? 0 : (p * p / a + (sp - p) * (sp - p) / o - sp * sp / sw) / all, d = p / a - (sp - p) / o; was.push(d > 0 ? s : 0); if (d > 0 && (!top || s > top.s)) top = {s, c, d}; }
+  if (!top) return null; let v = 0, u = 0; for (let q = -4; q <= 4; q++) { const k = Math.max(0, was[(top.c + q + N) % N] - top.s * .9); v += k; u += k * q; } return {a: (top.c + .5 + u / v) * Math.PI / 90, s: top.s, d: top.d};
 }
 async function around(q) {
   const m = maps[q.id], one = async m => { if (q.dia) return best(m, q.pic, q.x, q.y, 8, [q.dia * .97, q.dia, q.dia * 1.03], m.fine); const c = await best(m, q.pic, q.x, q.y, 130, sizes(q), m.fine); return best(m, q.pic, c.x, c.y, 6, [c.dia * .97, c.dia, c.dia * 1.03], m.fine); };
@@ -338,19 +408,19 @@ async function find(q) {
 </script>
 <script>
 "use strict";
-const APP = 27;
+const APP = 28;
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 /* With #mini this page is the miniplayer: a window that shows what the map tells it, and keeps nothing itself but its own looks. */
 const MINI = location.hash === '#mini';
-const save = (k, v) => { if (MINI && k !== 'wuwa-minibare' && k !== 'wuwa-minizoom') return; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
+const save = (k, v) => { if (MINI && !['wuwa-minibare', 'wuwa-minizoom', 'wuwa-miniopen'].includes(k)) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { say('Your browser could not save that change. Use Back up in Progress.', 'bad'); } };
 function say(t, c) { $('status').textContent = t; $('status').className = c || ''; $('hud').classList.toggle('alert', c === 'bad'); }
 
 const GROUPS = [['travel', 'Travel'], ['chests', 'Chests'], ['collect', 'Collectibles'], ['materials', 'Materials'], ['enemies', 'Enemies'], ['bosses', 'Challenges'], ['quests', 'Quests & other']];
 const TICK = {chests: 1, collect: 1};
 let MAP = null, REG = [], types = [], markers = [];
 let got = new Set(load('wuwa-got', [])), pins = load('wuwa-pins', []), on = load('wuwa-on', null);
-let looksLike = Object.assign({arrow: '#6fd3a0', size: 1, mini: 1, caves: true}, load('wuwa-look', {}));
+let looksLike = Object.assign({arrow: '#6fd3a0', size: 1, mini: 1, caves: true, subs: true}, load('wuwa-look', {}));
 let opt = Object.assign({follow: true, guide: true, route: false, hide: false, auto: false}, load('wuwa-opt', {}));
 let group = 'chests', view = {x: 0, y: 0, s: 1}, dirty = true, popped = null;
 let me = null, heading = 0, seenAt = 0, near = null;
@@ -359,7 +429,7 @@ let here = null, route = [], routeMin = 0, past = [], calm = null, skips = new S
 /* Saved filters. "full" names groups that are shown completely, so they also fit maps with other marker types. */
 const READY = [{name: 'Chests', full: ['chests'], on: []}, {name: 'Chests and collectibles', full: ['chests', 'collect'], on: []}, {name: 'Travel', full: ['travel'], on: []}, {name: 'Materials', full: ['materials'], on: []}];
 let filters = load('wuwa-sets', []), using = load('wuwa-set', null);
-const TABS = [...GROUPS, null, ['filters', 'Filters'], ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']];
+const TABS = [...GROUPS, null, ['areas', 'Areas'], ['filters', 'Filters'], ['pins', 'Pins'], ['progress', 'Progress'], ['look', 'Customize']];
 const COLORS = [['Green', '#6fd3a0'], ['Red', '#ff4d4d'], ['Orange', '#ff9a3c'], ['Yellow', '#ffe14d'], ['Cyan', '#4de1ff'], ['Blue', '#5a8dff'], ['Purple', '#b884ff'], ['Pink', '#ff7ac8'], ['White', '#ffffff']], PIN = '#ff9f7a';
 
 /* ---------- Marker data. Read as text, never run as code. ---------- */
@@ -714,6 +784,7 @@ function paint(c, w, h, v, small) {
     c.fillStyle = 'rgba(5,8,13,.66)'; c.fillRect(0, 0, w, h);
     for (const t of level.floor.tiles) { if (t.x > u1 || t.y > w1 || t.x + 850 < u0 || t.y + 850 < w0) continue; const i = floorPic(t.src), a = Math.floor(X(t.x)), b = Math.floor(Y(t.y)); if (i) c.drawImage(i, a, b, Math.ceil(X(t.x + 850)) - a, Math.ceil(Y(t.y + 850)) - b); }
   } else if (looksLike.caves) for (const a of caves[MAP.id] || []) if (a.shape && a.box[0] < u1 && a.box[1] < w1 && a.box[2] > u0 && a.box[3] > w0) c.drawImage(a.shape, X(a.box[0]), Y(a.box[1]), (a.box[2] - a.box[0]) * v.s, (a.box[3] - a.box[1]) * v.s);
+  const zones = !small && looksLike.subs && !level ? subsOf(MAP) : null; if (zones) { c.save(); c.translate(X(0), Y(0)); c.scale(v.s, v.s); c.lineJoin = 'round'; c.lineWidth = 3.5 / v.s; c.strokeStyle = 'rgba(5,8,13,.45)'; c.stroke(zones.path); c.lineWidth = 1.5 / v.s; c.setLineDash([9 / v.s, 6 / v.s]); c.strokeStyle = 'rgba(255,255,255,.6)'; c.stroke(zones.path); c.restore(); }
   const r = (small ? 13 * looksLike.mini : Math.max(8, Math.min(16, 9 + v.s * 6)) * looksLike.size), hits = [], pad = r * 3 / v.s;
   for (const t of shown()) for (const m of t.list) {
     if (m.x < u0 - pad || m.x > u1 + pad || m.y < w0 - pad || m.y > w1 + pad) continue;
@@ -730,6 +801,7 @@ function paint(c, w, h, v, small) {
     q.px = X(q.m.x); q.py = Y(q.m.y) - r * LIFT; glyph(c, q.m.type.group, q.px, q.py, r, q.m.type.color, q.off ? .2 : q.done, q.m.type.pic);
     if (q.m.fl && !level) { const x = q.px - r * .8, y = q.py - r * .7, k = Math.max(4.5, r * .42); c.globalAlpha = q.done ? .35 : 1; c.beginPath(); c.arc(x, y, k, 0, 7); c.fillStyle = '#12324a'; c.fill(); c.lineWidth = 1.2; c.strokeStyle = '#9fd8ff'; c.stroke(); c.beginPath(); c.moveTo(x - k * .5, y - k * .28); c.lineTo(x + k * .5, y - k * .28); c.lineTo(x, y + k * .52); c.closePath(); c.fillStyle = '#9fd8ff'; c.fill(); c.globalAlpha = 1; }
   }
+  if (zones && v.s < 1.3) { c.font = '600 13px "Segoe UI",sans-serif'; c.textAlign = 'center'; zones.names.forEach((n, i) => { if (!zones.at[i]) return; const x = X(zones.at[i][0]), y = Y(zones.at[i][1]), t = c.measureText(n).width; if (x < -90 || y < -20 || x > w + 90 || y > h + 20) return; c.fillStyle = 'rgba(9,13,20,.78)'; c.beginPath(); c.roundRect(x - t / 2 - 8, y - 11, t + 16, 22, 5); c.fill(); c.fillStyle = '#e9eef6'; c.fillText(n, x, y + 4.5); }); c.textAlign = 'left'; }
   /* Auto-collect: a green ring closes around the marker while you stand next to it. */
   const w8 = nearId && performance.now() - nearSeen < 1500 && (MINI ? byId.get(nearId) : here); if (w8 && w8.id === nearId) {
     const x = X(w8.x), y = Y(w8.y) - r * LIFT, k = Math.min(1, (performance.now() - nearSince) / HOLD); c.beginPath(); c.arc(x, y, r + 5, 0, 7); c.lineWidth = 6; c.strokeStyle = 'rgba(4,10,8,.7)'; c.stroke();
@@ -744,6 +816,10 @@ function paint(c, w, h, v, small) {
   for (const p of pins) { if ((p.r || 'huanglong') !== MAP.id) continue; const px = X(p.x), py = Y(p.y) - r * LIFT; if (px < -40 || py < -20 || px > w + 40 || py > h + 20) continue; glyph(c, 'pin', px, py, r, p.color || PIN); label(c, p.name, px, py + r * LIFT + 14); hits.push({pin: p, px, py}); }
   if (me) {
     const a = X(me.x), b = Y(me.y), old = performance.now() - seenAt > 3000;
+    if (cam && !old && performance.now() - cam.at < 4000) {
+      const x = a + 13 * Math.cos(heading), y = b + 13 * Math.sin(heading), R = small ? 62 : 84, g = c.createRadialGradient(x, y, 0, x, y, R); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(.7, 'rgba(255,255,255,.26)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.beginPath(); c.moveTo(x, y); c.arc(x, y, R, cam.a - Math.PI / 4, cam.a + Math.PI / 4); c.closePath(); c.fillStyle = g; c.fill();
+    }
     c.save(); c.translate(a, b); c.rotate(heading); c.beginPath(); c.moveTo(15, 0); c.lineTo(-10, 10); c.lineTo(-5, 0); c.lineTo(-10, -10); c.closePath();
     c.fillStyle = old ? '#8b96a5' : looksLike.arrow; c.strokeStyle = '#06120c'; c.lineWidth = 3; c.stroke(); c.fill(); c.restore();
   }
@@ -782,15 +858,22 @@ function fitAll() {
   const left = 430; view.s = Math.max(minS(), Math.min((innerWidth - left - 60) / (x1 - x0 + 1), (innerHeight - 140) / (y1 - y0 + 1), 4));
   view.x = (x0 + x1) / 2 - left / 2 / view.s; view.y = (y0 + y1) / 2 + 30 / view.s; dirty = true;
 }
+/* A game that takes the pointer back (Alt in Wuthering Waves) throws it to the middle of the screen, often while the button is still down. Such a leap is not a drag. */
+const LEAP = 110;
+function steps(e, last) {
+  let dx = 0, dy = 0; const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of l.length ? l : [e]) { const a = q.clientX - last.x, b = q.clientY - last.y; if (e.pointerType !== 'mouse' || Math.hypot(a, b) < LEAP) { dx += a; dy += b; } last.x = q.clientX; last.y = q.clientY; } return [dx, dy];
+}
+const letGo = e => e.pointerType === 'mouse' && !(e.buttons & 1);
 let pd = null; const fingers = new Map();
-map.onpointerdown = e => { map.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e); pd = {x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: fingers.size > 1}; };
+addEventListener('blur', () => { pd = null; fingers.clear(); map.classList.remove('drag'); });
+map.onpointerdown = e => { map.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e); pd = {last: {x: e.clientX, y: e.clientY}, x: 0, y: 0, moved: fingers.size > 1}; };
 map.onpointermove = e => {
-  if (!fingers.has(e.pointerId)) return;
+  if (!fingers.has(e.pointerId)) return; if (letGo(e)) { fingers.delete(e.pointerId); pd = null; map.classList.remove('drag'); return; }
   if (fingers.size === 2) { const [a, b] = [...fingers.values()], d0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); fingers.set(e.pointerId, e); const [p, q] = [...fingers.values()]; zoomAt(Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) / d0, (p.clientX + q.clientX) / 2, (p.clientY + q.clientY) / 2); pd = null; return; }
-  if (!pd) return; const dx = e.clientX - pd.x, dy = e.clientY - pd.y;
-  if (!pd.moved && Math.hypot(dx, dy) < 5) return;
+  if (!pd) return; const [dx, dy] = steps(e, pd.last); pd.x += dx; pd.y += dy;
+  if (!pd.moved && Math.hypot(pd.x, pd.y) < 5) return;
   if (!pd.moved) { pd.moved = panned = true; map.classList.add('drag'); if (opt.follow && me) setOpt('follow', false); }
-  view.x = pd.vx - dx / view.s; view.y = pd.vy - dy / view.s; dirty = true;
+  view.x -= pd.x / view.s; view.y -= pd.y / view.s; pd.x = pd.y = 0; dirty = true;
 };
 map.onpointerup = map.onpointercancel = e => {
   fingers.delete(e.pointerId); map.classList.remove('drag');
@@ -852,6 +935,7 @@ function unskip(id) { skips.delete(id); past = past.filter(a => !(a.skip && a.m.
 /* Takes back the last Collected, Not collected or Skip. */
 function undo() {
   const a = past.pop(); if (!a) return;
+  if (a.all) { a.all.forEach(i => a.had ? got.add(i) : got.delete(i)); save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); return say('Taken back: ' + a.all.length + ' in ' + a.name + (a.had ? ' are collected again.' : ' are not collected.'), 'ok'); }
   if (a.skip) { skips.delete(a.m.id); save('wuwa-skip', [...skips]); } else { a.had ? got.add(a.m.id) : got.delete(a.m.id); if (!a.had) calm = a.m; save('wuwa-got', [...got]); }
   nearest(); refresh(); if (popped && popped.m) drawPop(); say('Taken back: ' + a.m.type.name + (a.skip ? ' is no longer skipped' : a.had ? ' is collected again' : ' is not collected'), 'ok');
 }
@@ -885,6 +969,8 @@ function refresh() {
     mine.forEach(p => { const b = el('button', undefined, () => { if (me) setOpt('follow', false); view.x = p.x; view.y = p.y; view.s = Math.max(view.s, 2); showPop({pin: p}); }, 'pinrow'), i = el('i'), t = el('span', p.name); i.style.background = p.color || PIN; if (p.note) t.append(el('small', p.note)); b.append(i, t); d.append(b); }); list.append(d);
   } else if (group === 'filters') {
     filterPanel(list);
+  } else if (group === 'areas') {
+    areaPanel(list);
   } else if (group === 'look') {
     const d = el('div', undefined, null, 'pad stack'), dots = el('div', undefined, null, 'dots'), show = document.createElement('canvas'), g = show.getContext('2d'); show.width = show.height = 120; show.className = 'show';
     const own = picker(v => set(v, true)), set = (v, mine) => {
@@ -894,6 +980,7 @@ function refresh() {
     for (const [n, v] of COLORS) { const b = el('button', undefined, () => set(v)); b.value = v; b.style.background = v; b.title = n; b.setAttribute('aria-label', n); dots.append(b); }
     d.append(el('p', 'Color of your arrow on the map and in the miniplayer.'), show, dots, own.box); set(looksLike.arrow);
     const cv = el('button', 'Cave outlines on the surface', () => { looksLike.caves = !looksLike.caves; save('wuwa-look', looksLike); cv.setAttribute('aria-pressed', looksLike.caves); dirty = miniDirty = true; }); cv.setAttribute('aria-pressed', looksLike.caves); d.append(cv);
+    const sb = el('button', 'Names and borders of sub-areas', () => { looksLike.subs = !looksLike.subs; save('wuwa-look', looksLike); sb.setAttribute('aria-pressed', looksLike.subs); dirty = true; }); sb.setAttribute('aria-pressed', looksLike.subs); d.append(sb);
     for (const [k, t] of [['size', 'Icon size on the map'], ['mini', 'Icon size in the miniplayer']]) {
       const l = el('label', undefined, null, 'slide'), n = el('b', Math.round(looksLike[k] * 100) + '%'), top = el('span', t), i = el('input'); top.append(n); i.type = 'range'; i.min = .5; i.max = 1.8; i.step = .1; i.value = looksLike[k];
       i.oninput = () => { looksLike[k] = +i.value; n.textContent = Math.round(i.value * 100) + '%'; save('wuwa-look', looksLike); dirty = miniDirty = true; }; l.append(top, i); d.append(l);
@@ -971,27 +1058,113 @@ const called = r => r.id === 'huanglong' ? 'Jinzhou' : r.name;
 const inOrder = l => { const at = r => { const i = ORDER.indexOf(r.id); return i < 0 ? ORDER.length : i; }; return [...l].sort((a, b) => at(a) - at(b)); };
 let placeAt = 0;
 const plain = t => t.toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+let unfoldedMaps = new Set(), placeRows = [];
 function places(first) {
-  const words = plain($('placeq').value).split(' '), l = inOrder(REG.filter(r => words.every(w => plain(called(r) + ' ' + nation(r)).includes(w))));
-  if (first) placeAt = $('placeq').value.trim() ? 0 : Math.max(0, l.findIndex(r => MAP && r.id === MAP.id));
-  placeAt = Math.max(0, Math.min(placeAt, l.length - 1));
-  $('placel').replaceChildren(...l.flatMap((r, i) => { const b = el('button', called(r), () => choose(r.id), i === placeAt ? 'at' : ''); b.id = 'place-' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!MAP && r.id === MAP.id); if (i && nation(l[i - 1]) === nation(r)) return [b]; const h = el('h3', nation(r)); h.setAttribute('role', 'presentation'); return [h, b]; }));
-  if (l.length) { $('placeq').setAttribute('aria-activedescendant', 'place-' + placeAt); $('place-' + placeAt).scrollIntoView({block: 'nearest'}); }
-  else { $('placeq').removeAttribute('aria-activedescendant'); $('placel').append(el('p', 'No map with that name.')); }
+  const text = plain($('placeq').value), words = text.split(' '), fits = t => words.every(w => plain(t).includes(w)); if (first && !text) unfoldedMaps = new Set(MAP ? [MAP.id] : []);
+  /* A map is shown when it fits, or when one of its sub-areas does. */
+  placeRows = []; for (const r of inOrder(REG)) { const own = fits(called(r) + ' ' + nation(r)), subs = (SUB[r.id] || []).map(n => n[1]), hit = text ? subs.filter(n => fits(n)) : []; if (!own && !hit.length) continue; if (own || hit.length) placeRows.push({r, open: hit.length > 0 || unfoldedMaps.has(r.id), many: subs.length}); for (const n of hit.length ? hit : unfoldedMaps.has(r.id) ? subs : []) placeRows.push({r, sub: n}); }
+  if (first) placeAt = text ? Math.max(0, placeRows.findIndex(q => q.sub ? fits(q.sub) : fits(called(q.r)))) : Math.max(0, placeRows.findIndex(q => MAP && q.r.id === MAP.id));
+  placeAt = Math.max(0, Math.min(placeAt, placeRows.length - 1)); let last = '';
+  $('placel').replaceChildren(...placeRows.flatMap((q, i) => {
+    const b = el('button', q.sub || called(q.r), () => choose(q.r.id, q.sub), (i === placeAt ? 'at ' : '') + (q.sub ? 'sub' : '')), now = !!MAP && q.r.id === MAP.id && !q.sub; b.id = 'place-' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', now); let e = b;
+    if (q.many) { e = el('div', undefined, null, 'pl'); const f = el('button', q.open ? '\u25be' : '\u25b8', () => { unfold(q.r.id); $('placeq').focus(); }, 'fold'); f.tabIndex = -1; f.title = q.open ? 'Hide its sub-areas' : 'Show its sub-areas'; f.setAttribute('aria-label', f.title); e.append(b, f); }
+    if (nation(q.r) === last) return [e]; const h = el('h3', last = nation(q.r)); h.setAttribute('role', 'presentation'); return [h, e];
+  }));
+  if (placeRows.length) { $('placeq').setAttribute('aria-activedescendant', 'place-' + placeAt); $('place-' + placeAt).scrollIntoView({block: 'nearest'}); }
+  else { $('placeq').removeAttribute('aria-activedescendant'); $('placel').append(el('p', 'No map or sub-area with that name.')); }
 }
+function unfold(id, yes = !unfoldedMaps.has(id)) { yes ? unfoldedMaps.add(id) : unfoldedMaps.delete(id); places(); }
 function showPlaces(yes) { $('places').hidden = !yes; $('where').setAttribute('aria-expanded', yes); if (yes) { $('found').hidden = true; $('placeq').value = ''; places(true); $('placeq').focus(); } }
-function choose(id) { showPlaces(false); $('where').focus(); if (stream) mode = 'find'; go(id).then(() => { if (stream) look(); }).catch(e => say(e.message, 'bad')); }
+function choose(id, sub) { showPlaces(false); $('where').focus(); if (sub && MAP && id === MAP.id) return goSub(sub); if (sub && !stream) return go(id).then(() => goSub(sub)).catch(e => say(e.message, 'bad')); if (stream) mode = 'find'; go(id).then(() => { if (stream) look(); }).catch(e => say(e.message, 'bad')); }
 $('where').onclick = () => showPlaces($('places').hidden);
 $('placeq').oninput = () => places(true);
 $('placeq').onkeydown = e => {
   if (e.key === 'ArrowDown') placeAt++; else if (e.key === 'ArrowUp') placeAt--;
   else if (e.key === 'Enter') { const b = $('placel').querySelector('.at'); if (b) b.click(); return e.preventDefault(); }
+  else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !$('placeq').value && placeRows[placeAt]) { const q = placeRows[placeAt]; if (SUB[q.r.id]) { unfold(q.r.id, e.key === 'ArrowRight'); if (e.key === 'ArrowLeft') { placeAt = placeRows.findIndex(k => k.r === q.r); places(); } } return e.preventDefault(); }
   else if (e.key === 'Escape') { showPlaces(false); $('where').focus(); return e.preventDefault(); }
   else return;
   e.preventDefault(); places();
 };
 document.addEventListener('pointerdown', e => { if (!$('places').hidden && !e.target.closest('#places,#where')) showPlaces(false); }, true);
 document.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => setOpt(b.dataset.opt, !opt[b.dataset.opt]));
+
+/* ---------- Sub-areas ---------- */
+/* The sub-areas of each map: the name in the data and the English name. */
+const SUB = {
+  huanglong: [['\u4eca\u5dde\u57ce', 'Jinzhou City'], ['\u4e2d\u66f2\u53f0\u5730', 'Central Plains'], ['\u4e91\u9675\u8c37', 'Gorges of Spirits'], ['\u8352\u77f3\u9ad8\u5730', 'Desorock Highland'], ['\u864e\u53e3\u5c71\u8109', "Tiger's Maw"], ['\u6028\u9e1f\u6cfd', "Whining Aix's Mire"], ['\u65e0\u5149\u4e4b\u68ee', 'Dim Forest'], ['\u5f52\u589f\u6e2f\u5e02', 'Port City of Guixu'], ['\u65e0\u660e\u6e7e', 'Wuming Bay'], ['\u5317\u843d\u91ce', 'Norfall Barrens'], ['\u4e58\u9704\u5c71', 'Mt. Firmament'], ['\u9ed1\u6d77\u5cb8\u7fa4\u5c9b', 'Black Shores Archipelago']],
+  mengzhou: [['\u7384\u65b9\u57ce', 'Xuanfang Hold'], ['\u65b9\u64ce\u897f\u5cf0', 'Western Fang Peaks'], ['\u843d\u6e0a\u5357\u4e18', 'Southern Yuan Hills'], ['\u7384\u5e7d\u4e1c\u5cb3', 'Eastern Xuan Peaks']],
+  rinascita: [['\u62c9\u53e4\u90a3\u57ce', 'Ragunna City'], ['\u57c3\u5f17\u62c9\u5fb7\u91d1\u5e93', 'Averardo Vault'], ['\u60b2\u53f9\u5893\u5c9b', "Penitent's End"], ['\u8d5e\u60bc\u5723\u8ff9', 'Hallowed Reach'], ['\u62c2\u98ce\u6c34\u7554', 'Whisperwind Haven'], ['\u6c24\u67d4\u6c34\u5883', 'Nimbus Sanctum'], ['\u69f2\u751f\u534a\u5c9b', 'Fagaceae Peninsula'], ['\u72c4\u8428\u83b1\u6d77\u810a', 'Thessaleo Fells']],
+  'lahai-roi': [['\u661f\u70ac\u5b66\u9662', 'Startorch Academy'], ['\u8680\u523b\u5e73\u539f', 'Etching Plains'], ['\u8054\u8fd0\u690e\u9aa8', 'Starward Riseway'], ['\u7259\u5217\u77f3\u58d1', 'Fangspire Chasm'], ['\u6d6e\u5149\u6797', 'Bjartr Woods'], ['\u9677\u8db3\u6d41\u5ddd', 'Stagnant Run'], ['\u590d\u751f\u4e18\u539f', 'Rebirth Uplands'], ['\u9690\u5599\u6df1\u8179', 'Mawburrow Desert'], ['\u5de8\u76ee\u8fdc\u91ce', "Giant's Gaze"]],
+  'roya-frostlands': [['\u51b0\u539f\u8fd0\u8f93\u6e2f', 'Frostlands Transit Port'], ['\u52a0\u62c9\u5c14\u51a0\u9636', 'Mount Gjallar'], ['\u76f2\u671b\u4e4b\u584c', 'Starblind Crashsite'], ['\u5143\u6797\u9057\u5740', 'Upphaf Forest Ruins'], ['\u8986\u6d77\u539f', 'Tidelost Forest']],
+  'dimmr-plains': [['\u843d\u65e5\u5824\u5c7f', 'Solisia Landing'], ['\u5c01\u5b58\u5730', 'Sealed Fissure'], ['\u5bc2\u9759\u65ad\u5d16', 'Silent Crag'], ['\u6052\u9eef\u4e4b\u539f', 'Dimmr Deep']],
+  'official-5-8': [['\u65e0\u6cd5\u5730\u5e26', 'The Lawless Zone'], ['\u8352\u5f03\u5e73\u539f', 'Dust Plains'], ['\u5927\u76d0\u745a\u6cc9', 'Saltcoral Springs'], ['\u5e03\u6cd5\u7f57\u5357\u8109', 'South Sierra Buffalo'], ['\u7a79\u6cc9\u5c71\u5e95', 'Archspring Depths'], ['\u6c99\u4e2d\u6d77\u6e0a', 'Abyssal Sands'], ['\u6c89\u843d\u6d77', 'Sunken Deep']]
+};
+/* Other names for the same places. */
+const SAME = {'\u9ed1\u6d77\u5cb8': '\u9ed1\u6d77\u5cb8\u7fa4\u5c9b', '\u73af\u6728\u9619': '\u4e58\u9704\u5c71'};
+/* ghzs666.com says for many markers in which sub-area they are. Its map, and how its places turn into metres (as in EXTRA). */
+const TAGGED = {huanglong: ['', 132.222, 425, 1275], rinascita: ['676a1ca2582d750001f179d4', 113.333, 8500, 5950], mengzhou: ['6a5094b5f99f7100016270e5', 132.222, -7225, -425], 'dimmr-plains': ['69f2b34d49bf680001c1737a', 71.5, 413.5, 234], 'official-5-8': ['6b28e9f491b94c00011196c6', 132.222, 13600, -4250], 'lahai-roi': ['694b547e098e7f00018a63b8', 207.778, -1275, -6800], 'roya-frostlands': ['6982e8b4827de100017c256d', 188.889, -1700, -7650]};
+let tagNote = null, middles = null, beacons = null, subTries = 0; const subMade = {};
+window.WUWA_TAGS = o => { tagNote = o; }; window.WUWA_MIDDLES = o => { middles = o; }; window.WUWA_BEACONS = o => { beacons = o; };
+async function loadSubs() {
+  if (MINI || tagNote && middles && beacons || subTries > 6 || news.busy) return; subTries++; if (!tagNote) await fetchNote('data/sub-areas.js'); if (!middles) await fetchNote('data/sub-middles.js'); if (!beacons) await fetchNote('data/sub-beacons.js');
+  if (tagNote || middles) { for (const k in subMade) delete subMade[k]; dirty = true; if (group === 'areas') refresh(); }
+}
+/* Works out the borders: every spot belongs to the sub-area that most of the known places around it are in. Null as long as nothing is known. */
+function subsOf(d) {
+  if (d.id in subMade) return subMade[d.id]; const names = SUB[d.id]; if (!names || !tagNote && !middles) return null; const [ox, oy] = shiftOf(d), f = TAGGED[d.id], num = new Map(names.map((n, i) => [n[0], i])), no = n => num.get(SAME[n] || n);
+  let seeds = []; const at = names.map(() => null);
+  if (tagNote && f) for (const [n, la, lo] of tagNote.maps[f[0]] || []) { const i = no(tagNote.names[n]); if (i !== undefined) seeds.push([f[1] * lo + f[2] + ox, f[3] - f[1] * Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)) * 180 / Math.PI + oy, i]); }
+  const own = (middles || []).filter(m => no(m[0]) !== undefined && String(m[1]) === stateOf(d)); for (const [n, , x, y] of own) at[no(n)] = [x + ox, y + oy];
+  /* The tags only help when every sub-area has some. Otherwise the middles of the official map have to do. */
+  if (names.some((n, i) => seeds.filter(q => q[2] === i).length < 5)) {
+    /* In Lahai-Roi the smaller places are listed under the wrong sub-areas, but its beacons name the right one. */
+    const lit = (beacons || []).filter(b => b[1] === stateOf(d) && no(b[0]) !== undefined), sure = lit.length > 9; if (stateOf(d) === '906' && !sure) return null;
+    seeds = own.flatMap(([n, , x, y, small]) => [[x, y], ...sure ? [] : small].map(q => [q[0] + ox, q[1] + oy, no(n)])).concat(sure ? lit.map(b => [b[2] + ox, b[3] + oy, no(b[0])]) : []);
+  }
+  const count = new Set(seeds.map(q => q[2])); if (count.size < 2) return subMade[d.id] = null;
+  const X = seeds.map(q => q[0]), Y = seeds.map(q => q[1]), x0 = Math.min(...X) - 300, y0 = Math.min(...Y) - 300, size = Math.max(Math.max(...X) - x0, Math.max(...Y) - y0) + 300, N = 128, S = size / N, k = seeds.length > 200 ? 5 : 1; let grid = new Uint8Array(N * N); const dist = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = x0 + (i + .5) * S, y = y0 + (j + .5) * S, b = []; for (const q of seeds) { const g = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (b.length < k || g < b[b.length - 1][0]) { let n = b.length; while (n && b[n - 1][0] > g) n--; b.splice(n, 0, [g, q[2]]); if (b.length > k) b.pop(); } }
+    const v = new Float64Array(names.length); for (const [g, n] of b) v[n] += 1 / (g + 400); let m = 0; for (let n = 1; n < v.length; n++) if (v[n] > v[m]) m = n; grid[j * N + i] = m; dist[j * N + i] = Math.sqrt(b[0][0]);
+  }
+  for (let t = 0; t < 3; t++) { const h = grid.slice(), c = new Uint8Array(names.length); for (let j = 2; j < N - 2; j++) for (let i = 2; i < N - 2; i++) { c.fill(0); let m = grid[j * N + i]; for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) { const n = grid[(j + v) * N + i + u]; if (++c[n] > c[m]) m = n; } h[j * N + i] = m; } grid = h; }
+  names.forEach((n, i) => { if (!at[i]) { const l = seeds.filter(q => q[2] === i); if (l.length) at[i] = [l.reduce((s, q) => s + q[0], 0) / l.length, l.reduce((s, q) => s + q[1], 0) / l.length]; } });
+  /* The borders as smooth lines, in metres. Far out at sea there are none. */
+  const near = new Map(), join = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) { if (!near.has(p)) near.set(p, []); near.get(p).push(q); } }, M = N + 1;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i; if (dist[o] > 330) continue; if (i < N - 1 && grid[o] !== grid[o + 1]) join(j * M + i + 1, (j + 1) * M + i + 1); if (j < N - 1 && grid[o] !== grid[o + N]) join((j + 1) * M + i, (j + 1) * M + i + 1); }
+  const path = new Path2D(), walk = (a, b) => {
+    const l = [a, b]; const cutOff = (p, q) => { const n = near.get(p); n.splice(n.indexOf(q), 1); }; cutOff(a, b); cutOff(b, a);
+    for (let p = b; p !== a && ends.get(p) === 2; ) { const q = near.get(p)[0]; if (q === undefined) break; cutOff(p, q); cutOff(q, p); l.push(q); p = q; }
+    let w = l.map(p => [x0 + p % M * S, y0 + (p / M | 0) * S]); for (let t = 0; t < 8; t++) w = w.map((p, i) => i && i < w.length - 1 ? [(w[i - 1][0] + 2 * p[0] + w[i + 1][0]) / 4, (w[i - 1][1] + 2 * p[1] + w[i + 1][1]) / 4] : p); if (w.length > 3) w.forEach((p, i) => i ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]));
+  }, ends = new Map([...near].map(([k, n]) => [k, n.length]));
+  for (const [k, n] of near) if (ends.get(k) !== 2) while (n.length) walk(k, n[0]); for (const [k, n] of near) while (n.length) walk(k, n[0]);
+  const of = (x, y) => grid[Math.max(0, Math.min(N - 1, (y - y0) / S | 0)) * N + Math.max(0, Math.min(N - 1, (x - x0) / S | 0))]; return subMade[d.id] = {names: names.map(n => n[1]), at, path, of};
+}
+function goSub(name) {
+  const q = subsOf(MAP), i = q ? q.names.indexOf(name) : -1; if (i < 0 || !q.at[i]) return; const l = markers.filter(m => TICK[m.type.group] && q.of(m.x, m.y) === i), [x, y] = q.at[i]; if (me && opt.follow) setOpt('follow', false); panned = true;
+  if (l.length) { const xs = l.map(m => m.x).sort((a, b) => a - b), ys = l.map(m => m.y).sort((a, b) => a - b), e = l.length * .03 | 0, a = xs[e], b = xs[l.length - 1 - e], c = ys[e], f = ys[l.length - 1 - e]; view.x = (a + b) / 2; view.y = (c + f) / 2; view.s = Math.max(minS(), Math.min(2, innerWidth * .62 / (b - a + 120), innerHeight * .72 / (f - c + 120))); } else { view.x = x; view.y = y; view.s = Math.max(view.s, .6); }
+  dirty = true;
+}
+/* The Areas tab: how far you are in each sub-area, and a way to mark all of one. */
+function areaPanel(list) {
+  const d = el('div', undefined, null, 'pad stack'), q = subsOf(MAP), all = markers.filter(m => TICK[m.type.group]), one = (name, l, go) => {
+    const box = el('div', undefined, null, 'zone'), top = el('div', undefined, null, 'row'), n = g => { const k = l.filter(m => m.type.group === g); return [k.filter(m => got.has(m.id)).length, k.length]; }, a = n('chests'), b = n('collect'), done = a[0] + b[0], of = a[1] + b[1], t = el('button', undefined, go, 't'), bar = el('div', undefined, null, 'bar'), i = el('i');
+    t.append(el('span', name), el('em', of ? share(done, of) : '\u2013')); top.append(t); const k = el('button', 'Mark\u2026', () => markMany(name, l)); k.title = 'Mark everything in ' + name; k.disabled = !of; top.append(k); i.style.width = (of ? 100 * done / of : 0) + '%'; bar.append(i); box.append(top, el('p', 'Chests ' + a.join('/') + ', collectibles ' + b.join('/')), bar); d.append(box);
+  };
+  d.append(el('p', q ? 'Click a name to go there.' : SUB[MAP.id] ? 'The sub-areas are still downloading.' : 'The game does not divide this map any further.')); one('All of ' + called(MAP), all, () => { if (me && opt.follow) setOpt('follow', false); fitAll(); });
+  if (q) { const by = q.names.map(() => []); for (const m of all) by[q.of(m.x, m.y)].push(m); q.names.forEach((n, i) => q.at[i] && one(n, by[i], () => goSub(n))); }
+  list.append(d);
+}
+function markMany(name, l) {
+  const box = $('many'), text = (n, w) => n + ' ' + w + (n === 1 ? '' : 's'), left = l.filter(m => !got.has(m.id)), seen = left.filter(m => on.has(m.type.name)), done = l.length - left.length, count = q => { const a = q.filter(m => m.type.group === 'chests').length, b = q.length - a; return [a && text(a, 'chest'), b && text(b, 'collectible')].filter(Boolean).join(' and '); }, col = el('div', undefined, null, 'stack'), act = (t, q, yes, cls) => col.append(el('button', t, () => { box.close(); bulk(name, q, yes); }, cls));
+  if (left.length) act('Mark all as collected: ' + count(left), left, true, 'main'); if (seen.length && seen.length < left.length) act('Only the types shown on the map: ' + count(seen), seen, true); if (done) act('Mark all as not collected: ' + count(l.filter(m => got.has(m.id))), l, false); col.append(el('button', 'Cancel', () => box.close()));
+  box.replaceChildren(el('h2', name), el('p', 'Undo takes it back.'), col); box.showModal();
+}
+function bulk(name, l, yes) {
+  const ids = l.filter(m => got.has(m.id) !== yes).map(m => m.id); if (!ids.length) return; ids.forEach(i => yes ? got.add(i) : got.delete(i)); past.push({all: ids, had: !yes, name}); if (past.length > 100) past.shift();
+  save('wuwa-got', [...got]); nearest(); refresh(); if (popped && popped.m) drawPop(); say(ids.length + ' in ' + name + (yes ? ' marked as collected.' : ' marked as not collected.') + ' Undo takes it back.', 'ok');
+}
 
 /* ---------- Photos ---------- */
 /* The official map has a photo of the place of nearly every marker. Its number for a marker is found by kind and place; the program then gets the photo. */
@@ -1027,6 +1200,15 @@ function photoBox(m, big) {
     i.alt = 'Where to find this ' + m.type.name; if (big) i.onclick = () => big(i.src); i.onload = () => note.remove(); i.onerror = () => { i.remove(); next.remove(); note.textContent = 'The photo could not be shown.'; box.append(note); box.classList.add('none'); photoSeen.delete(m.id); }; put(); box.append(i); if (o.pics.length > 1) box.append(next);
   }); return box;
 }
+
+/* The photos of what you reach next are fetched ahead, one marker at a time, so a click shows them at once. */
+const early = new Map(); let fetching = false;
+async function ahead() {
+  if (MINI || fetching || !me || !news.door || news.busy || performance.now() - seenAt > 5000) return; const now = Date.now(), l = [near, ...route.slice(0, 3)], close = [];
+  for (const t of shown()) if (TICK[t.group]) for (const m of t.list) if (!got.has(m.id)) { const d = gap(m); if (d < 180) close.push([d, m]); } close.sort((a, b) => a[0] - b[0]); l.push(...close.slice(0, 4).map(q => q[1]));
+  const m = l.find(m => m && !photoSeen.has(m.id) && now - (early.get(m.id) || 0) > 6e4); if (!m) return; early.set(m.id, now); fetching = true; try { const o = await photosOf(m); if (o.pics) new Image().src = o.pics[0]; } finally { fetching = false; }
+}
+if (!MINI) setInterval(() => ahead().catch(e => console.warn('photos', e)), 900);
 
 /* ---------- Which browser ---------- */
 /* Every browser keeps its own progress. So a move sends everything along, by way of the program. */
@@ -1126,7 +1308,7 @@ function prepare() {
 }
 $('track').onclick = async () => {
   if (stream) return stopTrack();
-  let s; try { s = await navigator.mediaDevices.getDisplayMedia({video: {displaySurface: 'window', frameRate: 15}, audio: false}); }
+  let s; try { s = await navigator.mediaDevices.getDisplayMedia({video: {displaySurface: 'window', frameRate: 30}, audio: false}); }
   catch (e) { return say(e.name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'Sharing failed: ' + e.message, 'bad'); }
   stream = s; video.srcObject = s; $('track').textContent = 'Stop tracking'; s.getVideoTracks()[0].onended = () => { if (stream === s) stopTrack(); };
   try { await video.play(); } catch (e) { stopTrack(); return say('The shared picture did not start.', 'bad'); }
@@ -1183,6 +1365,9 @@ async function send() {
   if (mode === 'find' && soon.length) { spot = soon.shift(); mode = 'near'; }
   else if (mode === 'find' && now < foundAt) { if (!lastSpot || now < peekAt) return; peekAt = now + 1000; spot = lastSpot; mode = 'near'; }
   const hand = ring && ring.hand; let pic = ring && snap(), ok = pic && arrow(pic, hand ? 0 : 9);
+  /* The same picture again tells nothing new. */
+  if (ok && mode === 'track' && !lostAt && lastPic && settled) { let same = true; for (let i = 0; i < pic.length; i += 4) if (pic[i + 1] !== lastPic[i + 1]) { same = false; break; } if (same) { seenAt = goneAt = now; if (cam) cam.at = now; if (headAt > 0) headAt = now; auto(); if (now - sameAt > 900) { sameAt = now; dirty = miniDirty = true; } return; } }
+  lastPic = ok && mode === 'track' ? pic.slice() : null;
   if (!ok && !hand && now >= seekAt) {
     seekAt = now + 400; let c = spotMinimap();
     /* Once the minimap was seen, only a moved window of the same size counts. */
@@ -1203,7 +1388,7 @@ async function send() {
   const q = {do: mode === 'find' ? 'find' : mode === 'near' ? 'near' : 'track', id, n: t, pic};
   if (mode === 'find') { if (dia) q.dia = dia; q.std = ring.std || ring.exact; q.hand = ring.hand || tries > 1; if (q.std && tries > 1) q.std = false; q.all = tries > 2 && ring.hand; q.caves = id === MAP.id || tries > 0 || load('wuwa-recent', []).slice(0, 2).includes(id); if (id !== MAP.id) say('Checking the ' + REG.find(r => r.id === id).name + ' map\u2026'); }
   else if (mode === 'near') { q.x = spot.x; q.y = spot.y; q.dia = spot.dia; q.std = ring.std || ring.exact; q.hand = ring.hand; }
-  else { const gap = lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = me.x + speed.x; q.y = me.y + speed.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; q.lv = deck;
+  else { q.quick = lostAt ? 0 : 7 + 2 * Math.hypot(speed.x, speed.y); q.usual = usual; q.cam = ticks % 2 === 0; const gap = !lostAt && lastScore < usual * .85 ? 45 : lostAt ? Math.min(90, 22 + (performance.now() - lostAt) / 25) : 22; q.x = me.x + speed.x; q.y = me.y + speed.y; q.reach = gap; q.dia = dia; q.wide = lostAt || ++ticks % (ring.exact || ring.std ? 12 : 2) === 0; q.lv = deck;
     /* Now and then, and right away when the picture stops matching, the other floors here are looked at too. */
     if (deck || lostAt || ticks % 4 === 0) { const l = below(me.x, me.y, 70).flatMap(a => a.floors.map(f => f.key)); if (deck) l.unshift(''); q.alts = lostAt || ticks % 4 === 0 ? l.filter(k => k !== (deck || '')).slice(0, 12) : []; } }
   finder.postMessage(q, [pic.buffer]);
@@ -1247,12 +1432,21 @@ function lock(r) {
   if (r.id === MAP.id) { mode = 'track'; arrive(r); return said(); }
   mode = 'off'; const t = turn; go(r.id, r).then(() => { if (t === turn) { mode = 'track'; said(); } }).catch(x => say(x.message, 'bad'));
 }
-let spot = null;
+let spot = null, lastPic = null, sameAt = 0, settled = false;
 
 function arrive(r) { me = {x: r.x, y: r.y, hx: r.x, hy: r.y}; speed = {x: 0, y: 0}; seenAt = performance.now(); if (opt.follow) { view.x = r.x; view.y = r.y; view.s = Math.max(view.s, 1.5); } nearest(); dirty = miniDirty = true; }
+/* Where the character faces and the camera looks, as the minimap shows it. A view that jumps has to be seen twice. */
+let headAt = -1e9, cam = null, camNext = null;
+const turnBy = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+function look2(r) {
+  const now = performance.now(); if (r.head !== null && r.head !== undefined) { heading += turnBy(heading, r.head) * (now - headAt > 1500 ? 1 : .7); headAt = now; }
+  if (!r.cam || r.cam.s < .4 || r.cam.d < 3) return; const a = r.cam.a, old = cam && now - cam.at < 2500;
+  if (old && Math.abs(turnBy(cam.a, a)) > .6 && !(camNext !== null && Math.abs(turnBy(camNext, a)) < .5)) { camNext = a; return; } const jump = !old || Math.abs(turnBy(cam.a, a)) > .6; camNext = null; cam = {a: jump ? a : cam.a + turnBy(cam.a, a) * .7, at: now};
+}
 function move(r) {
-  const x = me.x + (r.x - me.x) * .7, y = me.y + (r.y - me.y) * .7; speed = {x: r.x - me.x, y: r.y - me.y};
-  if (Math.hypot(x - me.hx, y - me.hy) > 2) { heading = Math.atan2(y - me.hy, x - me.hx); me.hx = x; me.hy = y; }
+  /* Small changes are mostly noise. */
+  const far = Math.hypot(r.x - me.x, r.y - me.y), f = far < .5 ? .35 : far < 1.2 ? .6 : .9, x = me.x + (r.x - me.x) * f, y = me.y + (r.y - me.y) * f; look2(r); settled = far < .3 && r.s >= usual * .85 && r.asked; speed = {x: r.x - me.x, y: r.y - me.y};
+  if (Math.hypot(x - me.hx, y - me.hy) > 2) { if (performance.now() - headAt > 1500) heading = Math.atan2(y - me.hy, x - me.hx); me.hx = x; me.hy = y; }
   me.x = x; me.y = y; lastSpot = {x, y, id: MAP.id, last: true}; seenAt = performance.now(); if (opt.follow && !pd) { view.x = x; view.y = y; } nearest(); auto(); dirty = miniDirty = true; if (seenAt - lastSave > 4000) { lastSave = seenAt; save('wuwa-last', {id: MAP.id, x: Math.round(x), y: Math.round(y)}); }
 }
 /* Minimap circle. x and y are shares of the picture; r is a share of its height. */
@@ -1343,7 +1537,7 @@ const ACTS = {got: () => { if (near) tick(near, true); }, skip: () => { if (near
 const act = (n, a) => MINI ? post({to: 'map', key: miniKey, act: n, a}) : ACTS[n](a);
 function tellMini() {
   if (setsDue) { setsDue = false; post({to: 'mini', key: pip.key, sets: {got: [...got], on: [...on], skips: [...skips], pins, filters, using}}); }
-  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt, door: news.door, busy: news.busy, dwell: nearId && [nearId, performance.now() - nearSince, performance.now() - nearSeen]});
+  post({to: 'mini', key: pip.key, id: MAP.id, me: me && {x: me.x, y: me.y}, fresh: performance.now() - seenAt < 3000, heading, cam: cam && performance.now() - cam.at < 4000 ? cam.a : null, view: {x: view.x, y: view.y, s: view.s}, near: near && near.id, route: route.map(m => m.id), fl: level && level.floor.key, past: past.length, look: looksLike, opt, door: news.door, busy: news.busy, dwell: nearId && [nearId, performance.now() - nearSince, performance.now() - nearSeen]});
 }
 if (link && !MINI) link.onmessage = e => {
   const m = e.data; if (!m || m.to !== 'map') return; const mine = pip && pip.remote && pip.key === m.key;
@@ -1377,7 +1571,7 @@ async function takeNews() {
         if (d.flat && !Object.keys(picNames).length) await learnNames(); if (!sets[d.id]) sets[d.id] = await made(d);
         MAP = d; types = sets[d.id]; markers = types.flatMap(t => t.list); byId = new Map(markers.map(q => [q.id, q])); tiles.clear(); shapes(d);
       }
-      me = m.me; heading = m.heading; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; news.door = m.door; news.busy = m.busy; nearId = m.dwell && m.dwell[0]; if (nearId) { nearSince = performance.now() - m.dwell[1]; nearSeen = performance.now() - m.dwell[2]; } drawMini();
+      me = m.me; heading = m.heading; cam = m.cam === null ? null : {a: m.cam, at: performance.now()}; if (m.fresh) seenAt = performance.now(); Object.assign(view, m.view); near = byId.get(m.near) || null; route = m.route.map(i => byId.get(i)).filter(Boolean); level = m.fl ? floorFor(m.fl) : null; past = {length: m.past}; looksLike = m.look; opt = m.opt; news.door = m.door; news.busy = m.busy; nearId = m.dwell && m.dwell[0]; if (nearId) { nearSince = performance.now() - m.dwell[1]; nearSeen = performance.now() - m.dwell[2]; } drawMini();
     }
   } catch (e) { pip.s.textContent = 'The miniplayer could not open this map: ' + e.message; } miniBusy = false;
 }
@@ -1389,7 +1583,7 @@ $('mini').onclick = async () => {
 };
 function miniInto(w) {
   const d = w.document, st = d.createElement('style');
-  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}#card,#sift{position:fixed;z-index:2;display:block;background:#111824;border:1px solid #2a3546;border-radius:6px}#card[hidden],#sift[hidden]{display:none}#card{left:6px;right:6px;bottom:6px;padding:8px}#card div,#sift div{padding:0;background:none}#card .top,#sift .top{flex-wrap:nowrap;align-items:flex-start;margin-bottom:7px}#card .top span,#sift .top span{flex:1;font-weight:600;white-space:normal}#card .photo{position:relative;height:min(56vw,calc(100vh - 100px));margin-bottom:7px;background:#05080d;border-radius:4px;overflow:hidden;justify-content:center}#card .photo.none{height:auto;background:none;justify-content:flex-start}#card p{margin:0;color:#93a0b3}#card .photo:not(.none) p{position:absolute}#card img{width:100%;height:100%;object-fit:contain}#card .photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}.main{background:#e3bd6c;border-color:#e3bd6c;color:#141a24;font-weight:600}#card .main,#card .wide{width:100%}#sift{inset:6px;padding:8px 0 8px 8px;flex-direction:column}#sift:not([hidden]){display:flex}#sift .top{padding-right:8px;width:100%;box-sizing:border-box}#sift .all{flex:1;min-height:0;width:100%;overflow:auto;display:block;scrollbar-width:thin;scrollbar-color:#2a3546 transparent}#sift .sets{margin-bottom:4px}#sift button[aria-pressed=true]{border-color:#e3bd6c}#sift .head{margin:9px 8px 4px 0;color:#93a0b3}#sift .head b{flex:1;font-weight:600}#sift .head button{padding:1px 8px}#sift .row{flex-wrap:nowrap;margin:0 8px 3px 0}#sift .t{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px}#sift .t:not([aria-pressed=true]){opacity:.5}#sift .t canvas{flex:none;width:22px;height:22px;cursor:pointer}#sift .t span{flex:1}#sift em{font-style:normal;color:#93a0b3;font-size:12px}canvas.drag{cursor:grabbing}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
+  st.textContent = 'html{color-scheme:dark}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#070a10;color:#e8ecf2;font:13px "Segoe UI",sans-serif;overflow:hidden}canvas{flex:1;min-height:0;width:100%;touch-action:none}div{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px;background:#111824}div[hidden]{display:none}span{flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button{font:inherit;color:inherit;background:#1b2534;border:1px solid #2a3546;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{border-color:#e3bd6c}button:disabled{opacity:.45}button[hidden]{display:none}.gap{margin-left:auto}#eye{position:fixed;right:6px;top:6px;width:30px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;opacity:.5}#eye:hover,#eye:focus-visible{opacity:1}#eye svg{width:17px;height:17px}canvas{cursor:grab}#card,#sift{position:fixed;z-index:2;display:block;background:#111824;border:1px solid #2a3546;border-radius:6px}#card[hidden],#sift[hidden]{display:none}#card{left:6px;right:6px;bottom:6px;padding:8px}#card div,#sift div{padding:0;background:none}#card .top,#sift .top{flex-wrap:nowrap;align-items:flex-start;margin-bottom:7px}#card .top span,#sift .top span{flex:1;font-weight:600;white-space:normal}#card .photo{position:relative;height:min(56vw,calc(100vh - 100px));margin-bottom:7px;background:#05080d;border-radius:4px;overflow:hidden;justify-content:center}#card .photo.none{height:auto;background:none;justify-content:flex-start}#card p{margin:0;color:#93a0b3}#card .photo:not(.none) p{position:absolute}#card img{width:100%;height:100%;object-fit:contain}#card .photo button{position:absolute;right:6px;bottom:6px;padding:2px 8px}.main{background:#e3bd6c;border-color:#e3bd6c;color:#141a24;font-weight:600}#card .main,#card .wide{width:100%}#sift{inset:6px;padding:8px 0 8px 8px;flex-direction:column}#sift:not([hidden]){display:flex}#sift .top{padding-right:8px;width:100%;box-sizing:border-box}#sift .all{flex:1;min-height:0;width:100%;overflow:auto;display:block;scrollbar-width:thin;scrollbar-color:#2a3546 transparent}#sift .sets{margin-bottom:4px}#sift button[aria-pressed=true]{border-color:#e3bd6c}#sift .head{margin:9px 8px 4px 0;color:#93a0b3}#sift .head b{font-weight:600}#sift .head .fold{flex:1;display:flex;align-items:center;gap:7px;text-align:left;padding:5px 8px;color:#e8ecf2}#sift .fold i{font-style:normal;color:#93a0b3;width:10px}#sift .fold em{margin-left:auto}#sift .head button{padding:1px 8px}#sift .row{flex-wrap:nowrap;margin:0 8px 3px 0}#sift .t{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:3px 8px}#sift .t:not([aria-pressed=true]){opacity:.5}#sift .t canvas{flex:none;width:22px;height:22px;cursor:pointer}#sift .t span{flex:1}#sift em{font-style:normal;color:#93a0b3;font-size:12px}canvas.drag{cursor:grabbing}#back{position:fixed;left:6px;top:6px;border-color:#e3bd6c}';
   d.head.append(st); const c = d.createElement('canvas'), b = d.createElement('div'), s = d.createElement('span'), k = d.createElement('button'), o = d.createElement('button'), i = d.createElement('button'), sk = d.createElement('button'), un = d.createElement('button'), ey = d.createElement('button'), fb = d.createElement('button'), bk = d.createElement('button'), fi = d.createElement('button'), card = d.createElement('div'), sift = d.createElement('div');
   k.textContent = 'Collected'; o.textContent = '\u2212'; i.textContent = '+'; o.setAttribute('aria-label', 'Zoom out'); i.setAttribute('aria-label', 'Zoom in'); sk.textContent = 'Skip'; un.textContent = 'Undo'; o.className = 'gap'; ey.id = 'eye'; fb.title = 'Next floor'; b.append(s, k, sk, un, fb, fi, o, i);
   card.id = 'card'; sift.id = 'sift'; card.hidden = sift.hidden = true; fi.textContent = 'Filter'; fi.onclick = () => { cardOff(); sift.hidden = false; w.sift(); }; bk.id = 'back'; bk.hidden = true; bk.onclick = () => { miniAt = null; miniS = load('wuwa-minizoom', 1.6); drawMini(); }; miniAt = null; d.body.append(c, b, ey, bk, card, sift);
@@ -1399,13 +1593,13 @@ function miniInto(w) {
     const [q, n] = top('', cardOff), can = TICK[m.type.group] || m.type.group === 'quests', g = el('button', '', () => { act('tick', m.id); cardOff(); }); sift.hidden = true;
     card.replaceChildren(q, photoBox(m)); if (can) card.append(g); card.hidden = false; w.cd = {m, map: MAP.id, show() { const t = m.type.name + (me ? ', ' + far(m) + deep(m) : ''), have = got.has(m.id); if (n.textContent !== t) n.textContent = t; g.textContent = have ? 'Mark as not collected' : 'Mark as collected'; g.className = have ? 'wide' : 'main'; }}; w.cd.show();
   };
-  w.off = cardOff;
+  let unfolded = load('wuwa-miniopen', []); w.off = cardOff;
   w.sift = () => {
     if (sift.hidden || !MAP) return; const at = sift.lastChild ? sift.lastChild.scrollTop : 0, all = el('div', undefined, null, 'all'), sets = el('div', undefined, null, 'sets'), [q] = top('Show on the map', () => { sift.hidden = true; sift.replaceChildren(); });
     const press = (e, yes) => { e.setAttribute('aria-pressed', yes); return e; };
     for (const [l, own] of [[READY, false], [filters, true]]) for (const f of l) sets.append(press(el('button', f.name, () => act('use', {name: f.name, own})), !!using && using.name === f.name && !!using.own === own)); all.append(sets);
     for (const [g, name] of GROUPS) {
-      const l = types.filter(t => t.group === g); if (!l.length) continue; const h = el('div', undefined, null, 'head'), names = l.map(t => t.name); h.append(el('b', name), el('button', 'All', () => act('show', {names, yes: true})), el('button', 'None', () => act('show', {names, yes: false}))); all.append(h);
+      const l = types.filter(t => t.group === g); if (!l.length) continue; const h = el('div', undefined, null, 'head'), names = l.map(t => t.name), open = unfolded.includes(g), fold = el('button', undefined, () => { unfolded = open ? unfolded.filter(q => q !== g) : [...unfolded, g]; save('wuwa-miniopen', unfolded); w.sift(); }, 'fold'); fold.setAttribute('aria-expanded', open); fold.append(el('i', open ? '\u25be' : '\u25b8'), el('b', name), el('em', l.filter(t => on.has(t.name)).length + '/' + l.length)); h.append(fold, el('button', 'All', () => act('show', {names, yes: true})), el('button', 'None', () => act('show', {names, yes: false}))); all.append(h); if (!open) continue;
       for (const t of l) { const line = el('div', undefined, null, 'row'), y = on.has(t.name), z = press(el('button', undefined, () => act('show', {names: [t.name], yes: !y}), 't'), y), only = el('button', 'Only', () => act('only', t.name), 'only'); only.title = 'Show only ' + t.name; z.append(icon(t), el('span', t.name), el('em', TICK[g] ? doneIn(t) + '/' + t.list.length : t.list.length)); line.append(z, only); all.append(line); }
     }
     sift.replaceChildren(q, all); all.scrollTop = at;
@@ -1420,11 +1614,12 @@ function miniInto(w) {
     if (miniAt && e) { const k = 1 / from - 1 / miniS; miniAt.x += (e.offsetX - c.clientWidth / 2) * k; miniAt.y += (e.offsetY - c.clientHeight / 2) * k; } drawMini();
   };
   let grab = null, slid = false;
-  c.onpointerdown = e => { if (e.button || grab || !MAP) return; c.setPointerCapture(e.pointerId); slid = false; grab = {id: e.pointerId, x: e.clientX, y: e.clientY}; };
+  c.onpointerdown = e => { if (e.button || grab || !MAP) return; c.setPointerCapture(e.pointerId); slid = false; grab = {id: e.pointerId, last: {x: e.clientX, y: e.clientY}, x: 0, y: 0}; };
   c.onpointermove = e => {
-    if (!grab || e.pointerId !== grab.id) return; const dx = e.clientX - grab.x, dy = e.clientY - grab.y; if (!slid && Math.hypot(dx, dy) < 5) return;
-    slid = true; c.classList.add('drag'); own(); miniAt.x -= dx / miniS; miniAt.y -= dy / miniS; grab.x = e.clientX; grab.y = e.clientY; drawMini();
+    if (!grab || e.pointerId !== grab.id) return; if (letGo(e)) { grab = null; c.classList.remove('drag'); return; } const [dx, dy] = steps(e, grab.last); grab.x += dx; grab.y += dy; if (!slid && Math.hypot(grab.x, grab.y) < 5) return;
+    slid = true; c.classList.add('drag'); own(); miniAt.x -= grab.x / miniS; miniAt.y -= grab.y / miniS; grab.x = grab.y = 0; drawMini();
   };
+  w.addEventListener('blur', () => { grab = null; c.classList.remove('drag'); });
   c.onpointerup = c.onpointercancel = e => { if (grab && e.pointerId === grab.id) { grab = null; c.classList.remove('drag'); } };
   o.onclick = () => z(1 / 1.4); i.onclick = () => z(1.4); k.onclick = () => act('got'); c.onwheel = e => { e.preventDefault(); if (e.deltaY) z(e.deltaY < 0 ? 1.15 : 1 / 1.15, e); };
   c.onclick = e => { if (slid) { slid = false; return; } const q = pick(w.hits || [], e.offsetX, e.offsetY, Math.max(15, 15 * looksLike.mini)); if (q && q.m) cardOn(q.m); else cardOff(); };
@@ -1441,7 +1636,7 @@ function drawMini() {
 
 /* A worker clock keeps going while the game is in front. */
 const beat = () => { if (MINI) { if (miniDirty) drawMini(); return; } if (pip && pip.remote && Date.now() - pip.at > 100000) miniGone(); drawShot(); send(); if (miniDirty || pip && pip.closed) drawMini(); };
-try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),100)'], {type: 'text/javascript'}))); k.onmessage = beat; } catch (e) { setInterval(beat, 100); }
+try { const k = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),30)'], {type: 'text/javascript'}))); k.onmessage = beat; } catch (e) { setInterval(beat, 30); }
 
 /* WuWa Map (the program) downloads maps while this page is open and leaves notes here about how far it is. */
 let news = {}, newsAt = 0;
@@ -1473,7 +1668,7 @@ async function remake() {
   const l = await made(d); if (MAP !== d) return; sets[d.id] = types = l; markers = types.flatMap(t => t.list); route = []; nearest(); refresh();
 }
 async function listen() {
-  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); const bl = JSON.stringify([news.browsers, news.browser, !!news.door]); if (bl !== browsersSeen) { browsersSeen = bl; if (group === 'look' && MAP) refresh(); } if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } if (!movedIn) { movedIn = true; await moveIn(); } await askBrowser(); handOver(); } if (news.floors !== floorSeen) { const first = floorSeen === null; floorSeen = news.floors; if (!first && MAP) { floorNotes = {}; const f = level && level.floor.key; for (const k in caves) delete caves[k]; await remake(); for (const k in looks) { const d = REG.find(r => r.id === k); if (d) feedCaves(d); } if (f) setLevel(floorFor(f)); shapes(MAP); } } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
+  try { await fetchNote('data/status.js'); if (news.app > APP && !stream && !popped) return location.reload(); showNews(); const bl = JSON.stringify([news.browsers, news.browser, !!news.door]); if (bl !== browsersSeen) { browsersSeen = bl; if (group === 'look' && MAP) refresh(); } if (MAP) { if (news.keeps !== keepSeen) { keepSeen = news.keeps; await fetchNote('data/backup.js'); if (group === 'progress') refresh(); } if (!movedIn) { movedIn = true; await moveIn(); } await askBrowser(); handOver(); await loadSubs(); } if (news.floors !== floorSeen) { const first = floorSeen === null; floorSeen = news.floors; if (!first && MAP) { floorNotes = {}; const f = level && level.floor.key; for (const k in caves) delete caves[k]; await remake(); for (const k in looks) { const d = REG.find(r => r.id === k); if (d) feedCaves(d); } if (f) setLevel(floorFor(f)); shapes(MAP); } } if (news.stamp !== stampSeen || !MAP) { stampSeen = news.stamp; const fresh = await icons(); await regions(); if (fresh) await remake(); } } catch (e) { say(e.message, 'bad'); }
   setTimeout(listen, news.busy ? 2000 : 8000);
 }
 async function start() {

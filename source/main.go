@@ -27,7 +27,7 @@ import (
 )
 
 // The version. Raise it here and in page.html (const APP) for every release.
-const app = 27
+const app = 28
 
 //go:embed page.html
 var page string
@@ -879,6 +879,7 @@ func (n num) String() string {
 }
 
 type spot struct {
+	Name     string `json:"name"`
 	State    num    `json:"stateId"`
 	X        num    `json:"xPosition"`
 	Y        num    `json:"yPosition"`
@@ -914,6 +915,24 @@ func addOfficial() error {
 	}
 	if err = json.Unmarshal([]byte(t), &countries); err != nil {
 		return fmt.Errorf("the list of regions could not be read (%v)", err)
+	}
+	// The names and middles of all sub-areas, and of the smaller places in them.
+	middles := [][5]any{}
+	for _, c := range countries {
+		for _, area := range c.Areas {
+			if area.X.ok && area.Y.ok && area.State.ok {
+				small := [][2]float64{}
+				for _, s := range area.Children {
+					if s.X.ok && s.Y.ok && s.State.String() == area.State.String() {
+						small = append(small, [2]float64{s.X.v / 100, s.Y.v / 100})
+					}
+				}
+				middles = append(middles, [5]any{area.Name, area.State.String(), area.X.v / 100, area.Y.v / 100, small})
+			}
+		}
+	}
+	if b, err := json.Marshal(middles); err == nil {
+		put(filepath.Join(data, "sub-middles.js"), []byte("WUWA_MIDDLES("+string(b)+");"))
 	}
 	type place struct{ country, state string }
 	at, order, states := map[place][][2]int{}, []place{}, map[string]int{}
@@ -1149,6 +1168,9 @@ func download() error {
 			if err := saveSpots(); err != nil {
 				note("  Photo list: %v", err)
 				failed += " The list of photos could not be downloaded completely."
+			}
+			if err := saveBeacons(); err != nil {
+				note("  Sub-areas: %v", err)
 			}
 		}
 	}
